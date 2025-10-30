@@ -203,7 +203,7 @@ with tab2:
             primer_seq = st.text_area(
                 "Sequence (5' to 3')",
                 placeholder="ATGCGATCGATCG",
-                help="Enter DNA sequence using A, T, G, C"
+                help="Enter DNA sequence using IUPAC codes (A, T, G, C, R, Y, S, W, K, M, B, D, H, V, N)"
             ).strip().upper()
             
             submitted = st.form_submit_button("➕ Add Primer", use_container_width=True)
@@ -213,8 +213,8 @@ with tab2:
                     st.error("❌ Please enter a primer name")
                 elif not primer_seq:
                     st.error("❌ Please enter a primer sequence")
-                elif not all(base in 'ATGC' for base in primer_seq):
-                    st.error("❌ Sequence must only contain A, T, G, C")
+                elif not all(base in 'ATGCRYSWKMBDHVN' for base in primer_seq):
+                    st.error("❌ Sequence must only contain valid IUPAC nucleotide codes (A, T, G, C, R, Y, S, W, K, M, B, D, H, V, N)")
                 else:
                     new_primer = {
                         'Name': primer_name,
