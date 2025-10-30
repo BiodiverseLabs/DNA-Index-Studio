@@ -341,8 +341,8 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
     Calculate an aggregate score for an index-pool combination.
     
     Weighted scoring system:
-    - Individual primer quality (40%): Average quality scores of all primers
-    - Repeats and motifs (20%): Penalty for problematic patterns (motifs weighted more heavily)
+    - Individual primer quality (30%): Average quality scores of all primers
+    - Repeats and motifs (30%): Penalty for problematic patterns (motifs weighted MUCH more heavily)
     - Hairpin formation (20%): Penalty for strong hairpins
     - Homodimer formation (10%): Penalty for self-dimerization
     - Heteroduplex formation (10%): Penalty for cross-hybridization
@@ -372,18 +372,18 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
             'problematic_heteroduplexes': 0
         }
     
-    # Component 1: Average primer quality (40% weight)
+    # Component 1: Average primer quality (30% weight)
     all_quality_scores = [r['quality_score'] for r in fwd_results + rev_results]
     avg_quality = sum(all_quality_scores) / len(all_quality_scores)
     primer_quality_score = avg_quality
     
-    # Component 2: Pattern issues - Repeats and Motifs (20% weight)
+    # Component 2: Pattern issues - Repeats and Motifs (30% weight)
     total_repeats = sum(len(r.get('repeat_nucleotides', [])) for r in fwd_results + rev_results)
     total_motifs = sum(len(r.get('repeated_motifs', [])) for r in fwd_results + rev_results)
     
-    # Penalize based on frequency (motifs weighted more heavily)
-    repeat_penalty = min(15, total_repeats * 1.5)  # Max 15 point penalty
-    motif_penalty = min(30, total_motifs * 3)      # Max 30 point penalty (heavier weight)
+    # Penalize based on frequency (motifs weighted MUCH more heavily)
+    repeat_penalty = min(20, total_repeats * 2)    # Max 20 point penalty
+    motif_penalty = min(60, total_motifs * 5)      # Max 60 point penalty (HEAVY weight)
     pattern_score = 100 - repeat_penalty - motif_penalty
     
     # Component 3: Hairpin formation (20% weight)
@@ -407,8 +407,8 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
     
     # Calculate weighted overall score
     overall_score = (
-        primer_quality_score * 0.40 +
-        pattern_score * 0.20 +
+        primer_quality_score * 0.30 +
+        pattern_score * 0.30 +
         hairpin_score * 0.20 +
         homodimer_score * 0.10 +
         heteroduplex_score * 0.10
