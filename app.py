@@ -372,7 +372,6 @@ with tab2:
                         }
                         st.session_state.primers.append(new_primer)
                         st.success(f"✅ Added primer: {primer_name}")
-                        st.rerun()
                     except Exception as e:
                         st.error(f"❌ Failed to save primer to database: {str(e)}")
     
