@@ -1305,7 +1305,7 @@ with tab4:
                         st.subheader("🔍 Detailed Results by Index")
                         
                         for rank, result_data in enumerate(results, 1):
-                            with st.expander(f"**Rank #{rank}: {result_data['index']}** (Score: {result_data['score_data']['overall_score']:.1f})", expanded=False, key=f"expander_rank_{rank}_{result_data['index']}"):
+                            with st.expander(f"Rank #{rank}: {result_data['index']} (Score: {result_data['score_data']['overall_score']:.1f})", expanded=False):
                                 # Score breakdown
                                 st.markdown("**Score Breakdown:**")
                                 sd = result_data['score_data']
