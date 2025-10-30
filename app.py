@@ -966,6 +966,24 @@ with tab4:
             temp_c = st.number_input("Temperature (°C)", min_value=20.0, max_value=80.0, value=37.0)
         
         st.markdown("---")
+        st.subheader("Core Index Set Selection")
+        st.markdown("Choose how many top-scoring indexes to designate for forward and reverse primer cohorts.")
+        
+        # Calculate dynamic defaults based on available indexes
+        num_indexes = len(st.session_state.barcodes)
+        default_forward = min(20, max(1, num_indexes // 5))
+        default_reverse = min(96, max(1, num_indexes - default_forward - 10))
+        
+        core_col1, core_col2, core_col3 = st.columns(3)
+        with core_col1:
+            num_forward = st.number_input("Forward Indexes", min_value=1, max_value=num_indexes, value=default_forward, key="num_fwd", help="Number of top-scoring indexes for forward primers")
+        with core_col2:
+            num_reverse = st.number_input("Reverse Indexes", min_value=1, max_value=num_indexes, value=default_reverse, key="num_rev", help="Number of top-scoring indexes for reverse primers")
+        with core_col3:
+            max_alternates = max(0, num_indexes - num_forward - num_reverse)
+            num_alternates = st.number_input("Test Alternates", min_value=0, max_value=max_alternates, value=min(10, max_alternates), key="num_alt", help="Number of alternate indexes to test for potential replacements")
+        
+        st.markdown("---")
         
         # Pool selection
         pool_names = [p['name'] for p in st.session_state.primer_pools]
@@ -988,50 +1006,79 @@ with tab4:
                 if not forward_primers or not reverse_primers:
                     st.warning("⚠️ Pool must have both forward and reverse primers")
                 else:
-                    if st.button("🔬 Analyze All Indexes with This Pool", type="primary", use_container_width=True):
-                        analysis_params = {
-                            'stem_cutoff': stem_cutoff,
-                            'match_cutoff': 7,
-                            'mv_conc': mv_conc,
-                            'dv_conc': 0.0,
-                            'dntp_conc': 0.8,
-                            'dna_conc': 50.0,
-                            'temp_c': temp_c
-                        }
-                        
-                        progress_bar = st.progress(0)
-                        status_text = st.empty()
-                        
-                        # Prepare arguments for parallel processing
-                        worker_args = [
-                            (idx_num, barcode, forward_primers, reverse_primers, analysis_params)
-                            for idx_num, barcode in enumerate(st.session_state.barcodes)
-                        ]
-                        
-                        status_text.text(f"Analyzing {len(st.session_state.barcodes)} indexes using {cpu_count()} CPU cores...")
-                        progress_bar.progress(0.1)
-                        
-                        # Use multiprocessing for parallel analysis
-                        with Pool(processes=cpu_count()) as pool:
-                            all_index_results = pool.map(analyze_index_worker, worker_args)
-                        
-                        progress_bar.progress(1.0)
-                        status_text.empty()
-                        progress_bar.empty()
-                        
-                        # Sort by overall score (highest first)
-                        all_index_results.sort(key=lambda x: x['score_data']['overall_score'], reverse=True)
-                        
-                        # Store in session state
-                        st.session_state.analysis_results = {
-                            'pool_name': selected_pool_name,
-                            'results': all_index_results,
-                            'forward_primers': forward_primers,
-                            'reverse_primers': reverse_primers
-                        }
-                        
-                        st.success(f"✅ Analysis complete! Analyzed {len(st.session_state.barcodes)} indexes")
-                        st.rerun()
+                    # Validate core set selection
+                    if num_forward + num_reverse > len(st.session_state.barcodes):
+                        st.warning(f"⚠️ Total core indexes ({num_forward + num_reverse}) exceeds available indexes ({len(st.session_state.barcodes)})")
+                    else:
+                        if st.button("🔬 Run Comprehensive Analysis", type="primary", use_container_width=True):
+                            analysis_params = {
+                                'stem_cutoff': stem_cutoff,
+                                'match_cutoff': 7,
+                                'mv_conc': mv_conc,
+                                'dv_conc': 0.0,
+                                'dntp_conc': 0.8,
+                                'dna_conc': 50.0,
+                                'temp_c': temp_c
+                            }
+                            
+                            progress_bar = st.progress(0)
+                            status_text = st.empty()
+                            
+                            # Step 1: Analyze all indexes
+                            status_text.text(f"Step 1/2: Analyzing {len(st.session_state.barcodes)} indexes using {cpu_count()} CPU cores...")
+                            progress_bar.progress(0.1)
+                            
+                            worker_args = [
+                                (idx_num, barcode, forward_primers, reverse_primers, analysis_params)
+                                for idx_num, barcode in enumerate(st.session_state.barcodes)
+                            ]
+                            
+                            with Pool(processes=cpu_count()) as pool:
+                                all_index_results = pool.map(analyze_index_worker, worker_args)
+                            
+                            progress_bar.progress(0.5)
+                            all_index_results.sort(key=lambda x: x['score_data']['overall_score'], reverse=True)
+                            
+                            # Step 2: Analyze core set compatibility
+                            status_text.text("Step 2/2: Evaluating core set cross-compatibility...")
+                            progress_bar.progress(0.6)
+                            
+                            from analysis_utils import build_core_index_sets, evaluate_core_set_compatibility, evaluate_alternate_replacements
+                            
+                            core_sets = build_core_index_sets(all_index_results, num_forward, num_reverse)
+                            
+                            progress_bar.progress(0.7)
+                            compatibility = evaluate_core_set_compatibility(
+                                core_sets,
+                                [{'sequence': p['Sequence']} for p in forward_primers],
+                                [{'sequence': p['Sequence']} for p in reverse_primers]
+                            )
+                            
+                            progress_bar.progress(0.85)
+                            recommendations = evaluate_alternate_replacements(
+                                core_sets,
+                                [{'sequence': p['Sequence']} for p in forward_primers],
+                                [{'sequence': p['Sequence']} for p in reverse_primers],
+                                num_alternates
+                            ) if num_alternates > 0 else []
+                            
+                            progress_bar.progress(1.0)
+                            
+                            # Store in session state
+                            st.session_state.analysis_results = {
+                                'pool_name': selected_pool_name,
+                                'results': all_index_results,
+                                'forward_primers': forward_primers,
+                                'reverse_primers': reverse_primers,
+                                'core_sets': core_sets,
+                                'compatibility': compatibility,
+                                'recommendations': recommendations
+                            }
+                            
+                            status_text.empty()
+                            progress_bar.empty()
+                            st.success(f"✅ Analysis complete! Analyzed {len(st.session_state.barcodes)} indexes with core set compatibility testing")
+                            st.rerun()
                     
                     # Display results if available
                     if st.session_state.analysis_results and st.session_state.analysis_results['pool_name'] == selected_pool_name:
@@ -1040,61 +1087,13 @@ with tab4:
                         results = st.session_state.analysis_results['results']
                         forward_primers = st.session_state.analysis_results['forward_primers']
                         reverse_primers = st.session_state.analysis_results['reverse_primers']
+                        core_sets = st.session_state.analysis_results.get('core_sets')
+                        compatibility = st.session_state.analysis_results.get('compatibility')
+                        recommendations = st.session_state.analysis_results.get('recommendations', [])
                         all_indexes = [r['index'] for r in results]
                         
-                        # Primer Recommendations Section
-                        st.header("🎯 Primer Recommendations: Optimized Index Sets")
-                        st.markdown("Select top 20 indexes for Forward primers and next 20 for Reverse primers, then test cross-compatibility.")
-                        
-                        rec_col1, rec_col2 = st.columns(2)
-                        with rec_col1:
-                            num_forward = st.number_input("Number of Forward Indexes", min_value=1, max_value=min(100, len(results)), value=min(20, len(results)), key="num_fwd")
-                        with rec_col2:
-                            num_reverse = st.number_input("Number of Reverse Indexes", min_value=1, max_value=min(100, len(results)), value=min(96, len(results)), key="num_rev")
-                        
-                        num_alternates = st.number_input("Number of Alternates to Test", min_value=0, max_value=min(20, max(0, len(results) - num_forward - num_reverse)), value=min(10, max(0, len(results) - num_forward - num_reverse)), key="num_alt")
-                        
-                        if st.button("🔬 Generate Recommendations", type="primary", use_container_width=True):
-                            with st.spinner("Analyzing core sets and testing compatibility..."):
-                                try:
-                                    # Build core sets
-                                    from analysis_utils import build_core_index_sets, evaluate_core_set_compatibility, evaluate_alternate_replacements
-                                    
-                                    core_sets = build_core_index_sets(results, num_forward, num_reverse)
-                                    
-                                    # Evaluate compatibility
-                                    compatibility = evaluate_core_set_compatibility(
-                                        core_sets,
-                                        [{'sequence': p['Sequence']} for p in forward_primers],
-                                        [{'sequence': p['Sequence']} for p in reverse_primers]
-                                    )
-                                    
-                                    # Evaluate alternates
-                                    recommendations = evaluate_alternate_replacements(
-                                        core_sets,
-                                        [{'sequence': p['Sequence']} for p in forward_primers],
-                                        [{'sequence': p['Sequence']} for p in reverse_primers],
-                                        num_alternates
-                                    ) if num_alternates > 0 else []
-                                    
-                                    # Store in session state
-                                    st.session_state.recommendations = {
-                                        'core_sets': core_sets,
-                                        'compatibility': compatibility,
-                                        'recommendations': recommendations
-                                    }
-                                    
-                                    st.success("✅ Recommendations generated!")
-                                    st.rerun()
-                                except Exception as e:
-                                    st.error(f"Error generating recommendations: {str(e)}")
-                        
-                        # Display recommendations if available
-                        if 'recommendations' in st.session_state and st.session_state.recommendations:
-                            rec_data = st.session_state.recommendations
-                            core_sets = rec_data['core_sets']
-                            compatibility = rec_data['compatibility']
-                            recommendations = rec_data['recommendations']
+                        # Display core sets and compatibility if available
+                        if core_sets and compatibility:
                             
                             st.markdown("---")
                             st.subheader("📋 Core Index Sets")
