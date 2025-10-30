@@ -310,7 +310,7 @@ with tab1:
                 if len(barcodes) >= number:
                     st.success(f"✅ Successfully generated {len(barcodes)} barcodes in {elapsed_time:.2f} seconds!")
                 else:
-                    st.warning(f"⚠️ Only {len(barcodes)} barcodes found (requested {number}). Try adjusting parameters.")
+                    st.warning(f"⚠️ {len(barcodes)} barcodes generated in {elapsed_time:.2f} seconds.")
     
     with col2:
         st.subheader("Generated Barcodes")
