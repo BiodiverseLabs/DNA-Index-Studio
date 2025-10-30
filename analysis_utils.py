@@ -23,19 +23,20 @@ def has_repeat_nucleotides(seq: str) -> Tuple[bool, List[str]]:
 def has_repeated_motifs(seq: str) -> Tuple[bool, List[str]]:
     """
     Check if sequence contains repeating two-base-pair motifs (e.g., ACAC, TGTG).
+    Counts ALL instances of repeated motifs, not just the start of runs.
     
     Returns:
         Tuple of (has_motifs, list of motif positions)
     """
     motifs = []
     
+    # Count ALL instances of repeated 2bp motifs (not just start of runs)
     for i in range(len(seq) - 3):
         two_bp = seq[i:i+2]
         next_two_bp = seq[i+2:i+4]
         if two_bp == next_two_bp:
             motif_str = two_bp + next_two_bp
-            if i == 0 or seq[i-2:i] != two_bp:
-                motifs.append(f"{motif_str} at position {i}-{i+3}")
+            motifs.append(f"{motif_str} at position {i}-{i+3}")
     
     return len(motifs) > 0, motifs
 
