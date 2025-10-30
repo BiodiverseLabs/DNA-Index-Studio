@@ -1000,10 +1000,6 @@ def analyze_pool_qc(primers: List[Dict], target_tm: float = 60.0) -> Dict:
         has_repeats, repeats = has_repeat_nucleotides(seq)
         has_motifs, motifs = has_repeated_motifs(seq)
         
-        # Base quality (length check)
-        length = len(seq)
-        length_ok = 20 <= length <= 26
-        
         primer_results.append({
             'name': name,
             'sequence': seq,
@@ -1016,8 +1012,7 @@ def analyze_pool_qc(primers: List[Dict], target_tm: float = 60.0) -> Dict:
             'palindromes': palindromes,
             'repeats': repeats,
             'motifs': motifs,
-            'length': length,
-            'length_ok': length_ok
+            'length': len(seq)
         })
     
     # Component 1: Tm consistency (22%)
@@ -1038,19 +1033,17 @@ def analyze_pool_qc(primers: List[Dict], target_tm: float = 60.0) -> Dict:
     # Component 6: Pattern penalties (8%)
     pattern_score, pattern_flags = score_pattern_penalties(primer_results)
     
-    # Component 7: Base primer quality (8%)
-    quality_score, quality_flags = score_base_quality(primer_results)
-    
-    # Calculate overall score
+    # Calculate overall score (normalize weights to sum to 1.0)
+    # Weights: Tm 22%, 3' 20%, Dimers 20%, Structures 12%, GC 10%, Patterns 8%
+    # Total = 92%, normalize by dividing by 0.92
     overall_score = (
         tm_score * 0.22 +
         three_prime_score * 0.20 +
         dimer_score * 0.20 +
         structure_score * 0.12 +
         gc_score * 0.10 +
-        pattern_score * 0.08 +
-        quality_score * 0.08
-    ) * 100  # Scale to 0-100
+        pattern_score * 0.08
+    ) / 0.92 * 100  # Normalize and scale to 0-100
     
     return {
         'overall_score': round(overall_score, 1),
@@ -1060,14 +1053,12 @@ def analyze_pool_qc(primers: List[Dict], target_tm: float = 60.0) -> Dict:
         'structure_score': round(structure_score * 100, 1),
         'gc_score': round(gc_score * 100, 1),
         'pattern_score': round(pattern_score * 100, 1),
-        'quality_score': round(quality_score * 100, 1),
         'tm_flags': tm_flags,
         'three_prime_flags': three_prime_flags,
         'dimer_flags': dimer_flags,
         'structure_flags': structure_flags,
         'gc_flags': gc_flags,
         'pattern_flags': pattern_flags,
-        'quality_flags': quality_flags,
         'primer_results': primer_results,
         'num_primers': len(primers),
         'target_tm': round(calculated_target_tm, 1)

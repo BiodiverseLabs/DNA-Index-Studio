@@ -653,19 +653,18 @@ with tab3:
                             
                             # Component scores
                             st.markdown("#### Component Scores")
-                            score_cols = st.columns(4)
+                            score_cols = st.columns(3)
                             with score_cols[0]:
                                 st.metric("Tm Consistency (22%)", f"{qc_res['tm_score']:.1f}")
-                                st.metric("GC Balance (10%)", f"{qc_res['gc_score']:.1f}")
+                                st.metric("Cross-Pool Dimers (20%)", f"{qc_res['dimer_score']:.1f}")
                             with score_cols[1]:
                                 st.metric("3' Stability (20%)", f"{qc_res['three_prime_score']:.1f}")
-                                st.metric("Pattern Penalties (8%)", f"{qc_res['pattern_score']:.1f}")
-                            with score_cols[2]:
-                                st.metric("Cross-Pool Dimers (20%)", f"{qc_res['dimer_score']:.1f}")
-                                st.metric("Base Quality (8%)", f"{qc_res['quality_score']:.1f}")
-                            with score_cols[3]:
                                 st.metric("Structures (12%)", f"{qc_res['structure_score']:.1f}")
-                                st.metric("Primers Analyzed", qc_res['num_primers'])
+                            with score_cols[2]:
+                                st.metric("GC Balance (10%)", f"{qc_res['gc_score']:.1f}")
+                                st.metric("Pattern Penalties (8%)", f"{qc_res['pattern_score']:.1f}")
+                            
+                            st.metric("Primers Analyzed", qc_res['num_primers'])
                             
                             # Trouble spots
                             st.markdown("---")
@@ -688,8 +687,6 @@ with tab3:
                                 all_flags.extend([("GC Balance", f) for f in qc_res['gc_flags']])
                             if not hide_patterns and qc_res['pattern_flags']:
                                 all_flags.extend([("Pattern Issues", f) for f in qc_res['pattern_flags']])
-                            if qc_res['quality_flags']:
-                                all_flags.extend([("Base Quality", f) for f in qc_res['quality_flags']])
                             
                             if all_flags:
                                 for category, flag in all_flags:
