@@ -221,7 +221,7 @@ def check_homodimer(seq: str, mv_conc: float = 50.0, dv_conc: float = 0.0,
 def analyze_primer_index_combination(primer_seq: str, index_seq: str, 
                                     analysis_params: Optional[Dict] = None) -> Dict:
     """
-    Comprehensive analysis of a primer-index combination.
+    Comprehensive analysis of an index-primer combination.
     
     Args:
         primer_seq: Primer sequence
@@ -230,6 +230,9 @@ def analyze_primer_index_combination(primer_seq: str, index_seq: str,
     
     Returns:
         Dictionary with all analysis results
+    
+    Note:
+        Composite sequence is formed as index+primer (not primer+index)
     """
     if analysis_params is None:
         analysis_params = {
@@ -242,7 +245,7 @@ def analyze_primer_index_combination(primer_seq: str, index_seq: str,
             'temp_c': 37.0
         }
     
-    composite_seq = primer_seq + index_seq
+    composite_seq = index_seq + primer_seq
     
     has_repeats, repeat_list = has_repeat_nucleotides(composite_seq)
     has_motifs, motif_list = has_repeated_motifs(composite_seq)

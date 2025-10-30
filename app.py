@@ -691,8 +691,8 @@ with tab4:
                             for fwd_primer in forward_primers:
                                 for rev_primer in reverse_primers:
                                     heteroduplex = check_heteroduplex(
-                                        fwd_primer['Sequence'] + barcode,
-                                        rev_primer['Sequence'],
+                                        barcode + fwd_primer['Sequence'],
+                                        barcode + rev_primer['Sequence'],
                                         match_cutoff=analysis_params['match_cutoff'],
                                         mv_conc=analysis_params['mv_conc'],
                                         dv_conc=analysis_params['dv_conc'],
