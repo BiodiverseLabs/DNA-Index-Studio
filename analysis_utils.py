@@ -4,6 +4,14 @@ import primer3
 import Levenshtein
 
 
+def reverse_complement(seq: str) -> str:
+    """Return the reverse complement of a DNA sequence."""
+    complement = {'A': 'T', 'T': 'A', 'G': 'C', 'C': 'G',
+                  'a': 't', 't': 'a', 'g': 'c', 'c': 'g',
+                  'N': 'N', 'n': 'n'}
+    return ''.join(complement.get(base, base) for base in reversed(seq))
+
+
 def has_repeat_nucleotides(seq: str) -> Tuple[bool, List[str]]:
     """
     Check if sequence contains consecutive identical nucleotides (AA, GG, CC, TT).

@@ -595,11 +595,29 @@ with tab3:
                             except Exception as e:
                                 st.error(f"❌ Failed to delete pool: {str(e)}")
                     
-                    # Pool QC Analysis Section
-                    st.markdown("---")
-                    st.subheader("🔬 Pool Quality Control (Pre-Multiplexing)")
-                    st.markdown("Analyze primers WITHOUT indexes for first-pass quality check before multiplex analysis.")
-                    
+            
+            # Pool QC Analysis Section - Separate from pool management
+            st.markdown("---")
+            st.markdown("---")
+            st.subheader("🔬 Pool Quality Control (Pre-Multiplexing)")
+            st.markdown("Analyze primers WITHOUT indexes for first-pass quality check before multiplex analysis.")
+            
+            # Pool selection for QC
+            qc_pool_names = [p['name'] for p in st.session_state.primer_pools]
+            qc_selected_pool_name = st.selectbox("Select pool to analyze", qc_pool_names, key="qc_pool_selector")
+            qc_selected_pool = next((p for p in st.session_state.primer_pools if p['name'] == qc_selected_pool_name), None)
+            
+            if qc_selected_pool:
+                qc_pool_id = qc_selected_pool['id']
+                
+                # Get primers in this pool
+                try:
+                    qc_pool_primers = get_pool_primers(qc_pool_id)
+                except Exception as e:
+                    st.error(f"❌ Failed to load pool primers: {str(e)}")
+                    qc_pool_primers = []
+                
+                if qc_pool_primers:
                     qc_col1, qc_col2 = st.columns([2, 1])
                     with qc_col1:
                         target_tm = st.number_input("Target Melting Temperature (°C)", min_value=50.0, max_value=70.0, value=60.0, step=0.5)
@@ -608,30 +626,27 @@ with tab3:
                         analyze_pool_btn = st.button("🔬 Analyze Pool QC", type="primary", use_container_width=True)
                     
                     if analyze_pool_btn:
-                        if not pool_primers:
-                            st.error("❌ Pool is empty - add primers first")
-                        else:
-                            with st.spinner("Analyzing primer pool quality..."):
-                                from analysis_utils import analyze_pool_qc
-                                
-                                # Prepare primer data
-                                primer_data = [{'sequence': p['Sequence'], 'name': p['Name'], 'type': p['Type']} for p in pool_primers]
-                                
-                                # Run QC analysis
-                                qc_results = analyze_pool_qc(primer_data, target_tm)
-                                
-                                # Store in session state
-                                st.session_state.pool_qc_results = {
-                                    'pool_name': selected_pool_name,
-                                    'results': qc_results
-                                }
-                                
-                                st.success("✅ Pool QC analysis complete!")
-                                st.rerun()
+                        with st.spinner("Analyzing primer pool quality..."):
+                            from analysis_utils import analyze_pool_qc
+                            
+                            # Prepare primer data
+                            primer_data = [{'sequence': p['Sequence'], 'name': p['Name'], 'type': p['Type']} for p in qc_pool_primers]
+                            
+                            # Run QC analysis
+                            qc_results = analyze_pool_qc(primer_data, target_tm)
+                            
+                            # Store in session state
+                            st.session_state.pool_qc_results = {
+                                'pool_name': qc_selected_pool_name,
+                                'results': qc_results
+                            }
+                            
+                            st.success("✅ Pool QC analysis complete!")
+                            st.rerun()
                     
                     # Display QC results if available
                     if 'pool_qc_results' in st.session_state and st.session_state.pool_qc_results:
-                        if st.session_state.pool_qc_results['pool_name'] == selected_pool_name:
+                        if st.session_state.pool_qc_results['pool_name'] == qc_selected_pool_name:
                             qc_res = st.session_state.pool_qc_results['results']
                             
                             st.markdown("---")
@@ -703,6 +718,8 @@ with tab3:
                                     })
                                 df_primer_details = pd.DataFrame(primer_details)
                                 st.dataframe(df_primer_details, use_container_width=True)
+                else:
+                    st.info(f"Pool '{qc_selected_pool_name}' is empty. Add primers to this pool first.")
             else:
                 st.info("👆 Create a primer pool using the form on the left")
 
