@@ -370,19 +370,9 @@ with tab2:
             st.dataframe(df_primers, use_container_width=True, height=400)
             
             st.markdown("**Actions**")
-            action_col1, action_col2, action_col3 = st.columns(3)
+            action_col1, action_col2 = st.columns(2)
             
             with action_col1:
-                if st.button("🗑️ Clear All Primers", use_container_width=True):
-                    try:
-                        delete_all_primers()
-                        st.session_state.primers = []
-                        st.success("✅ All primers deleted")
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"❌ Failed to delete primers: {str(e)}")
-            
-            with action_col2:
                 csv_buffer = StringIO()
                 df_primers.to_csv(csv_buffer, index=False)
                 st.download_button(
@@ -393,14 +383,20 @@ with tab2:
                     use_container_width=True
                 )
             
-            with action_col3:
+            with action_col2:
                 st.metric("Total Primers", len(st.session_state.primers))
             
-            st.markdown("**Delete Specific Primer**")
-            if st.session_state.primers:
+            st.markdown("---")
+            st.markdown("**Delete Primer**")
+            
+            delete_col1, delete_col2 = st.columns([3, 1])
+            
+            with delete_col1:
                 primer_names = [p['Name'] for p in st.session_state.primers]
-                delete_primer_name = st.selectbox("Select primer to delete", primer_names)
-                if st.button("❌ Delete Selected Primer"):
+                delete_primer_name = st.selectbox("Select primer to delete", primer_names, label_visibility="collapsed")
+            
+            with delete_col2:
+                if st.button("🗑️ Delete", use_container_width=True):
                     try:
                         # Find primer ID
                         primer_to_delete = next((p for p in st.session_state.primers if p['Name'] == delete_primer_name), None)
