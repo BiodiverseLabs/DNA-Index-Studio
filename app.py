@@ -43,18 +43,28 @@ with tab1:
         length = st.number_input(
             "Barcode Length (bp)",
             min_value=6,
-            max_value=15,
+            max_value=20,
             value=13,
             help="Length of barcodes to generate"
         )
         
-        number = st.number_input(
-            "Number of Barcodes",
-            min_value=1,
-            max_value=384,
-            value=96,
-            help="Target number of barcodes to generate"
+        generate_all = st.checkbox(
+            "Generate all possible valid barcodes",
+            value=True,
+            help="Generate all barcodes that meet the criteria, or specify a target number"
         )
+        
+        if generate_all:
+            number = 999999
+            st.info("Will generate all valid barcodes meeting your criteria")
+        else:
+            number = st.number_input(
+                "Number of Barcodes",
+                min_value=1,
+                max_value=10000,
+                value=96,
+                help="Target number of barcodes to generate"
+            )
         
         min_distance = st.number_input(
             "Minimum Levenshtein Distance",

@@ -5,11 +5,13 @@
 This project is a DNA barcode generator and analysis tool designed for molecular biology and sequencing applications. It provides comprehensive quality control for generating optimized DNA barcodes (short nucleotide sequences) used in multiplexed sequencing experiments. The application uses exhaustive parallel search algorithms with Levenshtein distance filtering to ensure barcodes are sufficiently distinct from each other, preventing cross-contamination and misidentification in sequencing runs.
 
 The tool features:
-- Exhaustive barcode generation with configurable length and GC content constraints
+- Exhaustive barcode generation with configurable length (6-20 bp) and GC content constraints
+- Default mode generates ALL possible valid barcodes meeting criteria (can also specify a target number)
 - Multi-threaded parallel processing for efficient barcode search
 - Comprehensive quality analysis including hairpin detection, homodimer formation, and heteroduplex analysis
 - Primer management for analyzing primer-index combinations
 - Interactive web interface built with Streamlit
+- CSV export functionality for barcodes, primers, and analysis results
 
 ## User Preferences
 
@@ -40,12 +42,14 @@ Preferred communication style: Simple, everyday language.
 2. `analysis_utils.py` - Provides DNA sequence analysis functions (hairpins, repeats, secondary structures)
 3. `app.py` - Main application controller and UI definition
 
-**Parallel Processing Strategy**: Uses Python's multiprocessing module to distribute barcode generation across CPU cores. Candidate sequences are chunked and processed in parallel, with each worker filtering sequences based on:
+**Parallel Processing Strategy**: Uses Python's multiprocessing module to distribute barcode generation across CPU cores. Candidate sequences are generated in chunks (avoiding memory overflow) and processed in parallel, with each worker filtering sequences based on:
 - Levenshtein distance thresholds (ensures barcodes are sufficiently different)
 - GC content constraints (maintains thermodynamic stability)
 - Homopolymer run limits (prevents sequencing errors)
 
-**Rationale**: The modular separation allows independent testing and maintenance of generation algorithms versus analysis functions. Parallel processing is essential because exhaustive barcode generation is computationally intensive - searching through all possible nucleotide combinations (4^n for length n) requires significant CPU resources.
+**Memory Optimization**: Uses generator-based chunk processing to avoid loading all 4^n sequences into memory. This allows generation of longer barcodes (up to 20 bp) without running out of memory.
+
+**Rationale**: The modular separation allows independent testing and maintenance of generation algorithms versus analysis functions. Parallel processing is essential because exhaustive barcode generation is computationally intensive - searching through all possible nucleotide combinations (4^n for length n) requires significant CPU resources. The chunk-based approach balances memory efficiency with processing speed.
 
 ### DNA Sequence Analysis
 **Core Algorithm**: Levenshtein distance-based filtering
@@ -65,14 +69,15 @@ The system uses edit distance (Levenshtein distance) to ensure generated barcode
 ### Data Processing Pipeline
 **Flow**:
 1. User specifies parameters (length, GC range, distance threshold, homopolymer limits)
-2. Generate all possible sequences or sample from sequence space
-3. Chunk sequences for parallel processing
-4. Each worker filters sequences based on constraints
-5. Collect valid barcodes from all workers
-6. Perform secondary structure analysis on candidates
-7. Present results with quality metrics
+2. User chooses to generate ALL valid barcodes (default) or a specific target number
+3. Sequences are generated in memory-efficient chunks using itertools.product
+4. Each worker processes chunks in parallel, filtering sequences based on constraints
+5. Valid barcodes are collected incrementally until target is reached or search space exhausted
+6. Real-time progress tracking shows sequences processed and barcodes found
+7. Results displayed with statistics (GC content, distance metrics)
+8. Optional: Perform secondary structure analysis on primer-barcode combinations in Analysis tab
 
-**Optimization Strategy**: The chunk-based processing minimizes inter-process communication overhead. Workers operate independently on subsets of candidate sequences, only returning valid results.
+**Optimization Strategy**: The chunk-based processing minimizes inter-process communication overhead and memory usage. Workers operate independently on subsets of candidate sequences, only returning valid results. Progress callbacks track chunk count rather than individual sequences for accurate reporting.
 
 ## External Dependencies
 
