@@ -7,6 +7,10 @@ from analysis_utils import (
     has_repeat_nucleotides, has_repeated_motifs, check_hairpin, 
     check_heteroduplex, check_homodimer, analyze_primer_index_combination
 )
+from database import (
+    init_db, find_cached_barcode_set, save_barcode_set,
+    get_all_barcode_sets, load_barcode_set_by_id, delete_barcode_set
+)
 
 
 st.set_page_config(
@@ -16,6 +20,11 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
+# Initialize database
+try:
+    init_db()
+except Exception as e:
+    st.warning(f"⚠️ Database connection issue. Saved barcode sets may not be available. Error: {str(e)}")
 
 if 'barcodes' not in st.session_state:
     st.session_state.barcodes = []
@@ -23,6 +32,8 @@ if 'barcode_stats' not in st.session_state:
     st.session_state.barcode_stats = {}
 if 'primers' not in st.session_state:
     st.session_state.primers = []
+if 'loaded_set_id' not in st.session_state:
+    st.session_state.loaded_set_id = None
 
 
 st.title("🧬 DNA Barcode Generator & Analysis")
@@ -99,7 +110,7 @@ with tab1:
             "Max Homopolymer Length",
             min_value=2,
             max_value=6,
-            value=4,
+            value=2,
             help="Maximum allowed consecutive identical bases"
         )
         
@@ -112,40 +123,89 @@ with tab1:
         )
         
         if st.button("🚀 Generate Barcodes", type="primary", use_container_width=True):
-            progress_bar = st.progress(0)
-            status_text = st.empty()
+            # Check for cached barcode set first
+            target_count = None if generate_all else number
+            cached_set = None
+            try:
+                cached_set = find_cached_barcode_set(
+                    length=length,
+                    min_distance=min_distance,
+                    min_gc=min_gc,
+                    max_gc=max_gc,
+                    max_homopolymer=max_homopolymer,
+                    target_count=target_count,
+                    generate_all=generate_all
+                )
+            except Exception as e:
+                # Database not available, skip caching
+                print(f"Database cache check failed: {e}")
             
-            def update_progress(progress, count):
-                progress_bar.progress(min(progress, 1.0))
-                status_text.text(f"Progress: {progress*100:.1f}% | Barcodes found: {count}")
-            
-            status_text.text("Generating barcodes...")
-            start_time = time.time()
-            
-            barcodes, stats = generate_barcodes(
-                length=length,
-                number=number,
-                min_distance=min_distance,
-                min_gc=min_gc,
-                max_gc=max_gc,
-                max_homopolymer=max_homopolymer,
-                chunk_size=10000,
-                processes=processes,
-                progress_callback=update_progress
-            )
-            
-            elapsed_time = time.time() - start_time
-            
-            st.session_state.barcodes = barcodes
-            st.session_state.barcode_stats = stats
-            
-            progress_bar.progress(1.0)
-            status_text.empty()
-            
-            if len(barcodes) >= number:
-                st.success(f"✅ Successfully generated {len(barcodes)} barcodes in {elapsed_time:.2f} seconds!")
+            if cached_set:
+                # Load from cache
+                st.session_state.barcodes = cached_set['barcodes']
+                st.session_state.barcode_stats = {
+                    'min_distance': cached_set['min_pairwise_distance']
+                }
+                st.session_state.loaded_set_id = cached_set['id']
+                st.success(f"✅ Loaded {cached_set['barcode_count']} barcodes from saved set (created {cached_set['created_at'].strftime('%Y-%m-%d %H:%M')})")
             else:
-                st.warning(f"⚠️ Only {len(barcodes)} barcodes found (requested {number}). Try adjusting parameters.")
+                # Generate new barcodes
+                progress_bar = st.progress(0)
+                status_text = st.empty()
+                
+                def update_progress(progress, count):
+                    progress_bar.progress(min(progress, 1.0))
+                    status_text.text(f"Progress: {progress*100:.1f}% | Barcodes found: {count}")
+                
+                status_text.text("Generating barcodes...")
+                start_time = time.time()
+                
+                barcodes, stats = generate_barcodes(
+                    length=length,
+                    number=number,
+                    min_distance=min_distance,
+                    min_gc=min_gc,
+                    max_gc=max_gc,
+                    max_homopolymer=max_homopolymer,
+                    chunk_size=10000,
+                    processes=processes,
+                    progress_callback=update_progress
+                )
+                
+                elapsed_time = time.time() - start_time
+                
+                st.session_state.barcodes = barcodes
+                st.session_state.barcode_stats = stats
+                
+                # Save to database
+                if len(barcodes) > 0:
+                    try:
+                        avg_gc = sum([gc_content(b) for b in barcodes]) / len(barcodes)
+                        set_id = save_barcode_set(
+                            length=length,
+                            min_distance=min_distance,
+                            min_gc=min_gc,
+                            max_gc=max_gc,
+                            max_homopolymer=max_homopolymer,
+                            target_count=target_count,
+                            generate_all=generate_all,
+                            barcodes=barcodes,
+                            min_pairwise_distance=stats.get('min_distance', 0),
+                            avg_gc_content=avg_gc
+                        )
+                        st.session_state.loaded_set_id = set_id
+                    except Exception as e:
+                        # Database save failed, continue anyway
+                        print(f"Database save failed: {e}")
+                        st.session_state.loaded_set_id = None
+                
+                progress_bar.progress(1.0)
+                status_text.empty()
+                
+                if len(barcodes) >= number:
+                    st.success(f"✅ Successfully generated {len(barcodes)} barcodes in {elapsed_time:.2f} seconds!")
+                else:
+                    st.warning(f"⚠️ Only {len(barcodes)} barcodes found (requested {number}). Try adjusting parameters.")
     
     with col2:
         st.subheader("Generated Barcodes")
@@ -186,6 +246,54 @@ with tab1:
             )
         else:
             st.info("👆 Configure parameters and click 'Generate Barcodes' to start")
+        
+        # Show saved barcode sets
+        st.markdown("---")
+        st.subheader("📚 Saved Barcode Sets")
+        
+        saved_sets = []
+        try:
+            saved_sets = get_all_barcode_sets()
+        except Exception as e:
+            st.info("Database not available. Barcode caching is disabled.")
+            print(f"Failed to load saved sets: {e}")
+        
+        if saved_sets:
+            df_saved = pd.DataFrame(saved_sets)
+            st.dataframe(df_saved, use_container_width=True, height=200)
+            
+            st.markdown("**Manage Saved Sets**")
+            manage_col1, manage_col2 = st.columns(2)
+            
+            with manage_col1:
+                set_ids = [s['id'] for s in saved_sets]
+                selected_id = st.selectbox(
+                    "Select set to load",
+                    options=set_ids,
+                    format_func=lambda x: f"Set #{x} - {next((s['barcode_count'] for s in saved_sets if s['id'] == x), 'N/A')} barcodes"
+                )
+                
+                if st.button("📂 Load Selected Set", use_container_width=True):
+                    loaded_data = load_barcode_set_by_id(selected_id)
+                    if loaded_data:
+                        st.session_state.barcodes = loaded_data['barcodes']
+                        st.session_state.barcode_stats = {
+                            'min_distance': loaded_data['min_pairwise_distance']
+                        }
+                        st.session_state.loaded_set_id = loaded_data['id']
+                        st.success(f"✅ Loaded set #{selected_id} with {loaded_data['barcode_count']} barcodes")
+                        st.rerun()
+            
+            with manage_col2:
+                st.markdown("&nbsp;")  # Spacing
+                if st.button("🗑️ Delete Selected Set", use_container_width=True):
+                    if delete_barcode_set(selected_id):
+                        st.success(f"✅ Deleted set #{selected_id}")
+                        if st.session_state.loaded_set_id == selected_id:
+                            st.session_state.loaded_set_id = None
+                        st.rerun()
+        else:
+            st.info("No saved barcode sets yet. Generated sets will be automatically saved here.")
 
 
 with tab2:

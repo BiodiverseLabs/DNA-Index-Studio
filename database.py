@@ -2,7 +2,7 @@ import os
 import json
 from datetime import datetime
 from typing import List, Dict, Optional
-from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, Text, JSON
+from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, Text, JSON, Index
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 import streamlit as st
@@ -29,6 +29,12 @@ class BarcodeSet(Base):
     
     created_at = Column(DateTime, default=datetime.utcnow)
     
+    # Composite index for fast cache lookups
+    __table_args__ = (
+        Index('idx_barcode_params', 'length', 'min_distance', 'min_gc', 'max_gc', 
+              'max_homopolymer', 'generate_all', 'target_count'),
+    )
+    
     def __repr__(self):
         return f"<BarcodeSet(id={self.id}, length={self.length}, count={self.barcode_count})>"
 
@@ -38,12 +44,28 @@ def get_engine():
     database_url = os.environ.get('DATABASE_URL')
     if not database_url:
         raise ValueError("DATABASE_URL environment variable not set")
-    return create_engine(database_url)
+    
+    # Add connection pooling and SSL parameters
+    return create_engine(
+        database_url,
+        pool_pre_ping=True,  # Verify connections before using them
+        pool_recycle=3600,   # Recycle connections after 1 hour
+        connect_args={
+            'connect_timeout': 10,
+            'options': '-c statement_timeout=30000'  # 30 second timeout
+        }
+    )
 
 def init_db():
     """Initialize database tables"""
-    engine = get_engine()
-    Base.metadata.create_all(engine)
+    try:
+        engine = get_engine()
+        Base.metadata.create_all(engine)
+    except Exception as e:
+        # Log error but don't crash the app
+        print(f"Database initialization error: {e}")
+        # Re-raise to let caller handle it
+        raise
 
 def get_session():
     """Get a database session"""

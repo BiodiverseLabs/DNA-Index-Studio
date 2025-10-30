@@ -105,8 +105,38 @@ The system uses edit distance (Levenshtein distance) to ensure generated barcode
 - **re**: Regular expression pattern matching for motif detection
 - **typing**: Type hints for code documentation and IDE support
 
+### Database and Persistence
+- **PostgreSQL**: Persistent storage for barcode set caching (Neon-backed Replit database)
+- **SQLAlchemy**: ORM for database operations with connection pooling
+- **psycopg2-binary**: PostgreSQL adapter for Python
+
 ### Development Infrastructure
 - **Python 3.x**: Core runtime (version not explicitly specified, but modern features suggest 3.7+)
 - **Replit**: Development and hosting environment
 
-**Note on Database**: Currently no persistent database is implemented. All data exists in session state and can be exported to CSV. Future enhancements may add database storage for barcode libraries and experimental results.
+## Database Caching System
+
+**Purpose**: Automatically cache generated barcode sets to avoid regenerating identical parameter combinations.
+
+**Architecture**: 
+- Database module (`database.py`) contains SQLAlchemy models and utility functions
+- BarcodeSet table stores: parameters (length, GC range, distance, homopolymer), barcodes (JSON array), metadata (count, avg GC, creation date)
+- Composite index on parameter columns for fast cache lookups
+- Connection pooling with pool_pre_ping and pool_recycle for reliability
+
+**Cache Behavior**:
+1. **Before Generation**: Check if identical parameters exist in database
+2. **Cache Hit**: Load barcodes instantly from database (no regeneration)
+3. **Cache Miss**: Generate barcodes using parallel algorithm, then save to database
+4. **Error Handling**: If database unavailable, app continues to work without caching (graceful degradation)
+
+**User Interface**:
+- "Saved Barcode Sets" section displays all cached sets with metadata
+- Load button: Retrieve any previously generated set
+- Delete button: Remove sets from cache
+- All generated sets automatically saved (no manual action required)
+
+**Performance Optimization**:
+- Composite index on (length, min_distance, min_gc, max_gc, max_homopolymer, generate_all, target_count) for fast lookups
+- Connection pooling prevents database connection overhead
+- JSON column stores barcode arrays efficiently
