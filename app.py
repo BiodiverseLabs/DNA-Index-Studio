@@ -500,18 +500,58 @@ with tab3:
                         available_primers = [p for p in st.session_state.primers if p['id'] not in pool_primer_ids]
                         
                         if available_primers:
-                            available_names = [f"{p['Name']} ({p['Type']})" for p in available_primers]
-                            selected_primer_display = st.selectbox("Select primer to add", available_names)
-                            selected_primer_idx = available_names.index(selected_primer_display)
-                            selected_primer = available_primers[selected_primer_idx]
+                            # Add method selection
+                            add_method = st.radio(
+                                "Add primers by:",
+                                ["Individual", "Region"],
+                                horizontal=True,
+                                key=f"add_method_{pool_id}"
+                            )
                             
-                            if st.button("➕ Add to Pool", use_container_width=True):
-                                try:
-                                    add_primer_to_pool(pool_id, selected_primer['id'])
-                                    st.success(f"✅ Added {selected_primer['Name']} to pool")
-                                    st.rerun()
-                                except Exception as e:
-                                    st.error(f"❌ Failed to add primer: {str(e)}")
+                            if add_method == "Individual":
+                                available_names = [f"{p['Name']} ({p['Type']})" for p in available_primers]
+                                selected_primer_display = st.selectbox("Select primer to add", available_names)
+                                selected_primer_idx = available_names.index(selected_primer_display)
+                                selected_primer = available_primers[selected_primer_idx]
+                                
+                                if st.button("➕ Add to Pool", use_container_width=True, key=f"add_individual_{pool_id}"):
+                                    try:
+                                        add_primer_to_pool(pool_id, selected_primer['id'])
+                                        st.toast(f"✅ Added {selected_primer['Name']} to pool", icon="✅")
+                                        st.rerun()
+                                    except Exception as e:
+                                        st.error(f"❌ Failed to add primer: {str(e)}")
+                            
+                            else:  # Add by Region
+                                # Get unique regions from available primers
+                                available_regions = sorted(list(set(p['Region'] for p in available_primers)))
+                                
+                                if available_regions:
+                                    selected_regions = st.multiselect(
+                                        "Select region(s) to add",
+                                        available_regions,
+                                        key=f"region_select_{pool_id}"
+                                    )
+                                    
+                                    if selected_regions:
+                                        # Show preview of primers that will be added
+                                        primers_to_add = [p for p in available_primers if p['Region'] in selected_regions]
+                                        st.info(f"📊 {len(primers_to_add)} primer(s) will be added from {len(selected_regions)} region(s)")
+                                        
+                                        if st.button("➕ Add All Selected Regions", use_container_width=True, key=f"add_region_{pool_id}"):
+                                            try:
+                                                added_count = 0
+                                                for primer in primers_to_add:
+                                                    add_primer_to_pool(pool_id, primer['id'])
+                                                    added_count += 1
+                                                st.toast(f"✅ Added {added_count} primers to pool", icon="✅")
+                                                st.rerun()
+                                            except Exception as e:
+                                                st.error(f"❌ Failed to add primers: {str(e)}")
+                                    else:
+                                        st.info("Select one or more regions to add")
+                                else:
+                                    st.info("No regions available (all primers already in pool)")
                         else:
                             st.info("All primers are already in this pool")
                     
