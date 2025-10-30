@@ -305,3 +305,98 @@ def calculate_quality_score(metrics: Dict) -> float:
         score -= 15
     
     return max(0.0, score)
+
+
+def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict], 
+                                heteroduplex_results: List[Dict]) -> Dict:
+    """
+    Calculate an aggregate score for an index-pool combination.
+    
+    Weighted scoring system:
+    - Individual primer quality (40%): Average quality scores of all primers
+    - Repeats and motifs (20%): Penalty for problematic patterns
+    - Hairpin formation (20%): Penalty for strong hairpins
+    - Homodimer formation (10%): Penalty for self-dimerization
+    - Heteroduplex formation (10%): Penalty for cross-hybridization
+    
+    Args:
+        fwd_results: List of forward primer analysis results
+        rev_results: List of reverse primer analysis results
+        heteroduplex_results: List of heteroduplex analysis results
+    
+    Returns:
+        Dictionary with aggregate score and component breakdown
+    """
+    total_primers = len(fwd_results) + len(rev_results)
+    
+    if total_primers == 0:
+        return {
+            'overall_score': 0.0,
+            'primer_quality_score': 0.0,
+            'pattern_score': 0.0,
+            'hairpin_score': 0.0,
+            'homodimer_score': 0.0,
+            'heteroduplex_score': 0.0,
+            'total_repeats': 0,
+            'total_motifs': 0,
+            'problematic_hairpins': 0,
+            'problematic_homodimers': 0,
+            'problematic_heteroduplexes': 0
+        }
+    
+    # Component 1: Average primer quality (40% weight)
+    all_quality_scores = [r['quality_score'] for r in fwd_results + rev_results]
+    avg_quality = sum(all_quality_scores) / len(all_quality_scores)
+    primer_quality_score = avg_quality
+    
+    # Component 2: Pattern issues - Repeats and Motifs (20% weight)
+    total_repeats = sum(len(r.get('repeat_nucleotides', [])) for r in fwd_results + rev_results)
+    total_motifs = sum(len(r.get('repeated_motifs', [])) for r in fwd_results + rev_results)
+    
+    # Penalize based on frequency
+    repeat_penalty = min(20, total_repeats * 2)  # Max 20 point penalty
+    motif_penalty = min(20, total_motifs * 1)    # Max 20 point penalty
+    pattern_score = 100 - repeat_penalty - motif_penalty
+    
+    # Component 3: Hairpin formation (20% weight)
+    problematic_hairpins = sum(1 for r in fwd_results + rev_results if r['hairpin']['problematic'])
+    hairpin_penalty = (problematic_hairpins / total_primers) * 100
+    hairpin_score = 100 - hairpin_penalty
+    
+    # Component 4: Homodimer formation (10% weight)
+    problematic_homodimers = sum(1 for r in fwd_results + rev_results if r['homodimer']['problematic'])
+    homodimer_penalty = (problematic_homodimers / total_primers) * 100
+    homodimer_score = 100 - homodimer_penalty
+    
+    # Component 5: Heteroduplex formation (10% weight)
+    if heteroduplex_results:
+        problematic_heteroduplexes = sum(1 for r in heteroduplex_results if r['problematic'])
+        heteroduplex_penalty = (problematic_heteroduplexes / len(heteroduplex_results)) * 100
+        heteroduplex_score = 100 - heteroduplex_penalty
+    else:
+        problematic_heteroduplexes = 0
+        heteroduplex_score = 100.0
+    
+    # Calculate weighted overall score
+    overall_score = (
+        primer_quality_score * 0.40 +
+        pattern_score * 0.20 +
+        hairpin_score * 0.20 +
+        homodimer_score * 0.10 +
+        heteroduplex_score * 0.10
+    )
+    
+    return {
+        'overall_score': round(overall_score, 1),
+        'primer_quality_score': round(primer_quality_score, 1),
+        'pattern_score': round(pattern_score, 1),
+        'hairpin_score': round(hairpin_score, 1),
+        'homodimer_score': round(homodimer_score, 1),
+        'heteroduplex_score': round(heteroduplex_score, 1),
+        'total_repeats': total_repeats,
+        'total_motifs': total_motifs,
+        'problematic_hairpins': problematic_hairpins,
+        'problematic_homodimers': problematic_homodimers,
+        'problematic_heteroduplexes': problematic_heteroduplexes,
+        'total_primers': total_primers
+    }
