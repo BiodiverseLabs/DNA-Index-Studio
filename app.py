@@ -465,7 +465,8 @@ with tab2:
             bulk_format = st.radio(
                 "Input Format",
                 ["FASTA", "Two-Column (TSV/CSV)"],
-                help="FASTA: >name\\nsequence | Two-Column: name,sequence or name\\tsequence"
+                help="FASTA: >name\\nsequence | Two-Column: name,sequence or name\\tsequence",
+                key="bulk_format_radio"
             )
             
             bulk_region = st.text_input("Region (for all primers)", value="ITS", key="bulk_region")
