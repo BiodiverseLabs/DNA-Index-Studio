@@ -2,6 +2,7 @@ import streamlit as st
 import pandas as pd
 import time
 from io import StringIO
+from multiprocessing import Pool, cpu_count
 from barcode_generator import generate_barcodes, gc_content
 from analysis_utils import (
     has_repeat_nucleotides, has_repeated_motifs, check_hairpin, 
@@ -98,6 +99,62 @@ def parse_twocolumn_primers(text: str) -> list:
                 })
     
     return primers
+
+
+def analyze_index_worker(args):
+    """Worker function for parallel analysis of one index with all primers."""
+    idx_num, barcode, forward_primers, reverse_primers, analysis_params = args
+    
+    # Analyze all primers with this index
+    fwd_results = []
+    for fwd_primer in forward_primers:
+        result = analyze_primer_index_combination(
+            fwd_primer['Sequence'],
+            barcode,
+            analysis_params
+        )
+        result['primer_name'] = fwd_primer['Name']
+        fwd_results.append(result)
+    
+    rev_results = []
+    for rev_primer in reverse_primers:
+        result = analyze_primer_index_combination(
+            rev_primer['Sequence'],
+            barcode,
+            analysis_params
+        )
+        result['primer_name'] = rev_primer['Name']
+        rev_results.append(result)
+    
+    # Analyze heteroduplex for all combinations
+    heteroduplex_results = []
+    for fwd_primer in forward_primers:
+        for rev_primer in reverse_primers:
+            heteroduplex = check_heteroduplex(
+                barcode + fwd_primer['Sequence'],
+                barcode + rev_primer['Sequence'],
+                match_cutoff=analysis_params['match_cutoff'],
+                mv_conc=analysis_params['mv_conc'],
+                dv_conc=analysis_params['dv_conc'],
+                dntp_conc=analysis_params['dntp_conc'],
+                dna_conc=analysis_params['dna_conc'],
+                temp_c=analysis_params['temp_c']
+            )
+            heteroduplex['fwd_name'] = fwd_primer['Name']
+            heteroduplex['rev_name'] = rev_primer['Name']
+            heteroduplex_results.append(heteroduplex)
+    
+    # Calculate aggregate score for this index-pool combination
+    score_data = calculate_index_pool_score(fwd_results, rev_results, heteroduplex_results)
+    
+    return {
+        'index': barcode,
+        'index_number': idx_num + 1,
+        'score_data': score_data,
+        'fwd_results': fwd_results,
+        'rev_results': rev_results,
+        'heteroduplex_results': heteroduplex_results
+    }
 
 
 st.set_page_config(
@@ -945,66 +1002,22 @@ with tab4:
                         progress_bar = st.progress(0)
                         status_text = st.empty()
                         
-                        all_index_results = []
+                        # Prepare arguments for parallel processing
+                        worker_args = [
+                            (idx_num, barcode, forward_primers, reverse_primers, analysis_params)
+                            for idx_num, barcode in enumerate(st.session_state.barcodes)
+                        ]
                         
-                        for idx_num, barcode in enumerate(st.session_state.barcodes):
-                            status_text.text(f"Analyzing index {idx_num + 1}/{len(st.session_state.barcodes)}: {barcode}")
-                            progress_bar.progress((idx_num + 1) / len(st.session_state.barcodes))
-                            
-                            # Analyze all primers with this index
-                            fwd_results = []
-                            rev_results = []
-                            
-                            for fwd_primer in forward_primers:
-                                result = analyze_primer_index_combination(
-                                    fwd_primer['Sequence'],
-                                    barcode,
-                                    analysis_params
-                                )
-                                result['primer_name'] = fwd_primer['Name']
-                                fwd_results.append(result)
-                            
-                            for rev_primer in reverse_primers:
-                                result = analyze_primer_index_combination(
-                                    rev_primer['Sequence'],
-                                    barcode,
-                                    analysis_params
-                                )
-                                result['primer_name'] = rev_primer['Name']
-                                rev_results.append(result)
-                            
-                            # Analyze heteroduplex for all combinations
-                            heteroduplex_results = []
-                            for fwd_primer in forward_primers:
-                                for rev_primer in reverse_primers:
-                                    heteroduplex = check_heteroduplex(
-                                        barcode + fwd_primer['Sequence'],
-                                        barcode + rev_primer['Sequence'],
-                                        match_cutoff=analysis_params['match_cutoff'],
-                                        mv_conc=analysis_params['mv_conc'],
-                                        dv_conc=analysis_params['dv_conc'],
-                                        dntp_conc=analysis_params['dntp_conc'],
-                                        dna_conc=analysis_params['dna_conc'],
-                                        temp_c=analysis_params['temp_c']
-                                    )
-                                    heteroduplex['fwd_name'] = fwd_primer['Name']
-                                    heteroduplex['rev_name'] = rev_primer['Name']
-                                    heteroduplex_results.append(heteroduplex)
-                            
-                            # Calculate aggregate score for this index-pool combination
-                            score_data = calculate_index_pool_score(fwd_results, rev_results, heteroduplex_results)
-                            
-                            all_index_results.append({
-                                'index': barcode,
-                                'index_number': idx_num + 1,
-                                'score_data': score_data,
-                                'fwd_results': fwd_results,
-                                'rev_results': rev_results,
-                                'heteroduplex_results': heteroduplex_results
-                            })
+                        status_text.text(f"Analyzing {len(st.session_state.barcodes)} indexes using {cpu_count()} CPU cores...")
+                        progress_bar.progress(0.1)
                         
-                        progress_bar.empty()
+                        # Use multiprocessing for parallel analysis
+                        with Pool(processes=cpu_count()) as pool:
+                            all_index_results = pool.map(analyze_index_worker, worker_args)
+                        
+                        progress_bar.progress(1.0)
                         status_text.empty()
+                        progress_bar.empty()
                         
                         # Sort by overall score (highest first)
                         all_index_results.sort(key=lambda x: x['score_data']['overall_score'], reverse=True)
