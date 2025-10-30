@@ -108,10 +108,10 @@ with tab1:
         
         max_homopolymer = st.number_input(
             "Max Homopolymer Length",
-            min_value=2,
+            min_value=1,
             max_value=6,
             value=2,
-            help="Maximum allowed consecutive identical bases"
+            help="Maximum allowed consecutive identical bases (1 = no repeats allowed)"
         )
         
         processes = st.number_input(
