@@ -122,6 +122,8 @@ with tab1:
             help="Number of parallel processes for generation"
         )
         
+        st.info("💡 **Tip:** Generation can take time with strict parameters. Use the Stop button (⏹️) in the top-right to cancel if needed.")
+        
         if st.button("🚀 Generate Barcodes", type="primary", use_container_width=True):
             # Check for cached barcode set first
             target_count = None if generate_all else number
@@ -150,6 +152,10 @@ with tab1:
                 st.success(f"✅ Loaded {cached_set['barcode_count']} barcodes from saved set (created {cached_set['created_at'].strftime('%Y-%m-%d %H:%M')})")
             else:
                 # Generate new barcodes
+                stop_container = st.container()
+                with stop_container:
+                    st.warning("⏸️ **Generation in progress.** Click the **Stop** button (⏹️) in the top-right corner to cancel.", icon="ℹ️")
+                
                 progress_bar = st.progress(0)
                 status_text = st.empty()
                 
