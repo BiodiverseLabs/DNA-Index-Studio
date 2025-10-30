@@ -942,3 +942,380 @@ def evaluate_alternate_replacements(core_sets: Dict, fwd_primers: List[Dict],
     recommendations.sort(key=lambda x: x['score_improvement'], reverse=True)
     
     return recommendations
+
+
+def analyze_pool_qc(primers: List[Dict], target_tm: float = 60.0) -> Dict:
+    """
+    Comprehensive QC analysis of primer pool WITHOUT indexes.
+    First-pass quality check before multiplex analysis.
+    
+    Args:
+        primers: List of primer dicts with 'sequence', 'name', 'type' keys
+        target_tm: Target melting temperature (default 60°C)
+    
+    Returns:
+        Dictionary with component scores, flags, and per-primer results
+    """
+    import statistics
+    import math
+    
+    primer_results = []
+    all_tms = []
+    all_gcs = []
+    
+    # Analyze each primer individually
+    for primer in primers:
+        seq = primer['sequence']
+        name = primer['name']
+        
+        # Calculate Tm
+        tm = calculate_melting_temp(seq)
+        if tm > 0:
+            all_tms.append(tm)
+        
+        # GC content
+        gc_analysis = analyze_gc_content(seq)
+        all_gcs.append(gc_analysis['overall_gc'])
+        
+        # 3' end stability
+        three_prime = analyze_three_prime_stability(seq)
+        three_prime_dg = three_prime.get('end_dg', 0.0) / 1000.0  # Convert to kcal/mol
+        
+        # Secondary structures
+        hairpin = analyze_hairpin(seq)
+        hairpin_dg = hairpin.get('dg', 0.0) / 1000.0  # Convert to kcal/mol
+        
+        g_quad = detect_g_quadruplex(seq)
+        
+        # Pattern penalties
+        palindromes = detect_palindromes(seq)
+        repeats = detect_repeat_nucleotides(seq)
+        motifs = detect_repeated_motifs(seq)
+        
+        # Base quality (length check)
+        length = len(seq)
+        length_ok = 20 <= length <= 26
+        
+        primer_results.append({
+            'name': name,
+            'sequence': seq,
+            'type': primer.get('type', 'Unknown'),
+            'tm': tm,
+            'gc': gc_analysis['overall_gc'],
+            'three_prime_dg': three_prime_dg,
+            'hairpin_dg': hairpin_dg,
+            'has_quad': g_quad.get('has_quadruplex', False),
+            'palindromes': palindromes,
+            'repeats': repeats,
+            'motifs': motifs,
+            'length': length,
+            'length_ok': length_ok
+        })
+    
+    # Component 1: Tm consistency (22%)
+    tm_score, tm_flags = score_tm_consistency(primer_results, all_tms, target_tm)
+    
+    # Component 2: 3' end stability (20%)
+    three_prime_score, three_prime_flags = score_three_prime_stability(primer_results)
+    
+    # Component 3: Cross-pool dimers (20%)
+    dimer_score, dimer_flags = score_cross_pool_dimers(primers)
+    
+    # Component 4: Secondary structures (12%)
+    structure_score, structure_flags = score_secondary_structures(primer_results)
+    
+    # Component 5: GC content balance (10%)
+    gc_score, gc_flags = score_gc_balance(primer_results, all_gcs)
+    
+    # Component 6: Pattern penalties (8%)
+    pattern_score, pattern_flags = score_pattern_penalties(primer_results)
+    
+    # Component 7: Base primer quality (8%)
+    quality_score, quality_flags = score_base_quality(primer_results)
+    
+    # Calculate overall score
+    overall_score = (
+        tm_score * 0.22 +
+        three_prime_score * 0.20 +
+        dimer_score * 0.20 +
+        structure_score * 0.12 +
+        gc_score * 0.10 +
+        pattern_score * 0.08 +
+        quality_score * 0.08
+    ) * 100  # Scale to 0-100
+    
+    return {
+        'overall_score': round(overall_score, 1),
+        'tm_score': round(tm_score * 100, 1),
+        'three_prime_score': round(three_prime_score * 100, 1),
+        'dimer_score': round(dimer_score * 100, 1),
+        'structure_score': round(structure_score * 100, 1),
+        'gc_score': round(gc_score * 100, 1),
+        'pattern_score': round(pattern_score * 100, 1),
+        'quality_score': round(quality_score * 100, 1),
+        'tm_flags': tm_flags,
+        'three_prime_flags': three_prime_flags,
+        'dimer_flags': dimer_flags,
+        'structure_flags': structure_flags,
+        'gc_flags': gc_flags,
+        'pattern_flags': pattern_flags,
+        'quality_flags': quality_flags,
+        'primer_results': primer_results,
+        'num_primers': len(primers)
+    }
+
+
+def score_tm_consistency(primer_results: List[Dict], all_tms: List[float], target_tm: float) -> tuple:
+    """Score Tm consistency (22% weight)."""
+    import statistics
+    
+    if not all_tms:
+        return 0.0, ["No valid Tm values calculated"]
+    
+    flags = []
+    primer_scores = []
+    
+    for p in primer_results:
+        tm = p['tm']
+        if tm <= 0:
+            primer_scores.append(0.0)
+            continue
+        
+        deviation = abs(tm - target_tm)
+        
+        # Full score within ±2°C, linear down to 0 at ±2°C
+        s_i = max(0, 1 - deviation / 2.0)
+        
+        # Heavy penalty for >±3°C
+        if deviation > 3.0:
+            s_i = min(s_i, 0.2)
+            flags.append(f"{p['name']}: Tm {tm:.1f}°C is {deviation:.1f}°C from target ({target_tm}°C)")
+        
+        primer_scores.append(s_i)
+    
+    # Calculate SD bonus
+    if len(all_tms) > 1:
+        tm_sd = statistics.stdev(all_tms)
+        sd_bonus = max(0, 1 - tm_sd / 1.5)
+    else:
+        tm_sd = 0
+        sd_bonus = 1.0
+    
+    mean_score = sum(primer_scores) / len(primer_scores) if primer_scores else 0
+    final_score = mean_score * sd_bonus
+    
+    if tm_sd > 2.0:
+        flags.append(f"Pool Tm SD ({tm_sd:.1f}°C) is high - aim for <1.5°C")
+    
+    return final_score, flags
+
+
+def score_three_prime_stability(primer_results: List[Dict]) -> tuple:
+    """Score 3' end stability (20% weight). Target: -1 to -3.5 kcal/mol."""
+    flags = []
+    primer_scores = []
+    
+    for p in primer_results:
+        dg = p['three_prime_dg']
+        
+        # Target window: -3.5 to -1.0 kcal/mol
+        if -3.5 <= dg <= -1.0:
+            s_i = 1.0
+        elif dg < -4.0:
+            # Too stable
+            s_i = max(0, 1 - (abs(dg) - 3.5) / 1.5)
+            flags.append(f"{p['name']}: 3' end too stable ({dg:.2f} kcal/mol)")
+        elif dg > -1.0:
+            # Too loose
+            s_i = max(0, 1 - (-1.0 - dg) / 1.0)
+        else:
+            s_i = max(0, 1 - (abs(dg) - 3.5) / 1.5)
+        
+        primer_scores.append(s_i)
+        
+        # Check for 3' runs
+        seq_3prime = p['sequence'][-4:]
+        if 'GGG' in seq_3prime or 'CCCC' in seq_3prime:
+            flags.append(f"{p['name']}: 3' end has problematic runs (GGG/CCCC)")
+    
+    mean_score = sum(primer_scores) / len(primer_scores) if primer_scores else 0
+    return mean_score, flags
+
+
+def score_cross_pool_dimers(primers: List[Dict]) -> tuple:
+    """Score cross-pool heterodimers (20% weight)."""
+    flags = []
+    worst_dg = 0.0
+    primer_worst_dgs = {}
+    
+    # Calculate pairwise heterodimers
+    for i, p1 in enumerate(primers):
+        worst_for_p1 = 0.0
+        for j, p2 in enumerate(primers):
+            if i == j:
+                continue
+            
+            het = analyze_heteroduplex(p1['sequence'], p2['sequence'])
+            dg_kcal = het['dg'] / 1000.0
+            
+            if dg_kcal < worst_for_p1:
+                worst_for_p1 = dg_kcal
+            if dg_kcal < worst_dg:
+                worst_dg = dg_kcal
+            
+            if dg_kcal < -9.0:
+                flags.append(f"{p1['name']} × {p2['name']}: Strong dimer ({dg_kcal:.1f} kcal/mol) - design review needed")
+        
+        primer_worst_dgs[p1['name']] = worst_for_p1
+    
+    # Score each primer
+    primer_scores = []
+    for p in primers:
+        dg_worst = primer_worst_dgs.get(p['name'], 0.0)
+        # Full score near -5 (weak), 0 near -9 (strong)
+        s_i = max(0, min(1, (dg_worst + 9) / 4))
+        primer_scores.append(s_i)
+    
+    # Global worst score
+    s_global = max(0, min(1, (worst_dg + 9) / 4))
+    
+    mean_score = sum(primer_scores) / len(primer_scores) if primer_scores else 0
+    final_score = min(mean_score, s_global)
+    
+    return final_score, flags
+
+
+def score_secondary_structures(primer_results: List[Dict]) -> tuple:
+    """Score secondary structures (12% weight)."""
+    flags = []
+    primer_scores = []
+    
+    for p in primer_results:
+        hairpin_dg = p['hairpin_dg']
+        has_quad = p['has_quad']
+        
+        # Hairpin scoring
+        if hairpin_dg >= -2.0:
+            s_h = 1.0
+        else:
+            s_h = max(0, 1 - (2 - abs(hairpin_dg)) / 2)
+            if hairpin_dg < -3.0:
+                flags.append(f"{p['name']}: Strong hairpin ({hairpin_dg:.1f} kcal/mol)")
+        
+        # G-quad penalty
+        s_q = 0.7 if has_quad else 1.0
+        if has_quad:
+            flags.append(f"{p['name']}: G-quadruplex motif detected")
+        
+        s_i = s_h * s_q
+        primer_scores.append(s_i)
+    
+    mean_score = sum(primer_scores) / len(primer_scores) if primer_scores else 0
+    return mean_score, flags
+
+
+def score_gc_balance(primer_results: List[Dict], all_gcs: List[float]) -> tuple:
+    """Score GC content balance (10% weight)."""
+    import statistics
+    
+    flags = []
+    primer_scores = []
+    
+    for p in primer_results:
+        gc = p['gc']
+        # Full score at 50%, linear down to 0 at 30% or 70%
+        s_i = max(0, 1 - abs(gc - 50) / 20)
+        
+        if gc < 30 or gc > 70:
+            flags.append(f"{p['name']}: Extreme GC content ({gc:.1f}%)")
+        
+        primer_scores.append(s_i)
+    
+    # SD bonus
+    if len(all_gcs) > 1:
+        gc_sd = statistics.stdev(all_gcs)
+        sd_bonus = max(0, 1 - gc_sd / 10.0)
+    else:
+        gc_sd = 0
+        sd_bonus = 1.0
+    
+    mean_score = sum(primer_scores) / len(primer_scores) if primer_scores else 0
+    final_score = mean_score * sd_bonus
+    
+    return final_score, flags
+
+
+def score_pattern_penalties(primer_results: List[Dict]) -> tuple:
+    """Score pattern penalties (8% weight)."""
+    flags = []
+    primer_scores = []
+    
+    for p in primer_results:
+        score = 1.0
+        
+        # Palindromes
+        num_palindromes = len(p['palindromes'])
+        if num_palindromes > 0:
+            palindrome_penalty = min(0.4, num_palindromes * 0.2)
+            score -= palindrome_penalty
+            flags.append(f"{p['name']}: {num_palindromes} palindrome(s) detected")
+        
+        # Repeats and motifs
+        num_repeats = len(p['repeats'])
+        num_motifs = len(p['motifs'])
+        if num_repeats > 2:
+            repeat_penalty = min(0.4, (num_repeats - 2) * 0.2)
+            score -= repeat_penalty
+        if num_motifs > 1:
+            motif_penalty = min(0.4, (num_motifs - 1) * 0.2)
+            score -= motif_penalty
+            flags.append(f"{p['name']}: {num_motifs} tandem repeat motif(s)")
+        
+        primer_scores.append(max(0, score))
+    
+    mean_score = sum(primer_scores) / len(primer_scores) if primer_scores else 0
+    return mean_score, flags
+
+
+def score_base_quality(primer_results: List[Dict]) -> tuple:
+    """Score base primer quality (8% weight)."""
+    flags = []
+    primer_scores = []
+    
+    for p in primer_results:
+        score = 1.0
+        
+        # Length check (target 20-26 nt)
+        length = p['length']
+        if 20 <= length <= 26:
+            length_score = 1.0
+        elif length < 18 or length > 30:
+            length_score = 0.3
+            flags.append(f"{p['name']}: Length ({length} nt) outside recommended range (20-26)")
+        else:
+            # Taper outside ideal range
+            if length < 20:
+                length_score = 0.5 + (length - 18) * 0.25
+            else:
+                length_score = 0.5 + (30 - length) * 0.125
+        
+        score = length_score
+        primer_scores.append(score)
+    
+    mean_score = sum(primer_scores) / len(primer_scores) if primer_scores else 0
+    return mean_score, flags
+
+
+def detect_palindromes(seq: str, min_length: int = 6) -> List[str]:
+    """Detect palindromic sequences ≥ min_length."""
+    palindromes = []
+    seq_upper = seq.upper()
+    
+    for i in range(len(seq) - min_length + 1):
+        for length in range(min_length, min(len(seq) - i + 1, 12)):  # Max 12 nt palindromes
+            subseq = seq_upper[i:i+length]
+            rev_comp = reverse_complement(subseq)
+            if subseq == rev_comp:
+                palindromes.append(subseq)
+    
+    return list(set(palindromes))  # Unique palindromes

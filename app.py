@@ -594,6 +594,115 @@ with tab3:
                                 st.rerun()
                             except Exception as e:
                                 st.error(f"❌ Failed to delete pool: {str(e)}")
+                    
+                    # Pool QC Analysis Section
+                    st.markdown("---")
+                    st.subheader("🔬 Pool Quality Control (Pre-Multiplexing)")
+                    st.markdown("Analyze primers WITHOUT indexes for first-pass quality check before multiplex analysis.")
+                    
+                    qc_col1, qc_col2 = st.columns([2, 1])
+                    with qc_col1:
+                        target_tm = st.number_input("Target Melting Temperature (°C)", min_value=50.0, max_value=70.0, value=60.0, step=0.5)
+                    with qc_col2:
+                        st.markdown("<br>", unsafe_allow_html=True)
+                        analyze_pool_btn = st.button("🔬 Analyze Pool QC", type="primary", use_container_width=True)
+                    
+                    if analyze_pool_btn:
+                        if not pool_primers:
+                            st.error("❌ Pool is empty - add primers first")
+                        else:
+                            with st.spinner("Analyzing primer pool quality..."):
+                                from analysis_utils import analyze_pool_qc
+                                
+                                # Prepare primer data
+                                primer_data = [{'sequence': p['Sequence'], 'name': p['Name'], 'type': p['Type']} for p in pool_primers]
+                                
+                                # Run QC analysis
+                                qc_results = analyze_pool_qc(primer_data, target_tm)
+                                
+                                # Store in session state
+                                st.session_state.pool_qc_results = {
+                                    'pool_name': selected_pool_name,
+                                    'results': qc_results
+                                }
+                                
+                                st.success("✅ Pool QC analysis complete!")
+                                st.rerun()
+                    
+                    # Display QC results if available
+                    if 'pool_qc_results' in st.session_state and st.session_state.pool_qc_results:
+                        if st.session_state.pool_qc_results['pool_name'] == selected_pool_name:
+                            qc_res = st.session_state.pool_qc_results['results']
+                            
+                            st.markdown("---")
+                            st.markdown("### 📊 Pool QC Results")
+                            
+                            # Overall score
+                            score_color = "green" if qc_res['overall_score'] >= 70 else ("orange" if qc_res['overall_score'] >= 50 else "red")
+                            st.markdown(f"## Overall Score: <span style='color:{score_color}; font-weight:bold;'>{qc_res['overall_score']:.1f}/100</span>", unsafe_allow_html=True)
+                            
+                            # Component scores
+                            st.markdown("#### Component Scores")
+                            score_cols = st.columns(4)
+                            with score_cols[0]:
+                                st.metric("Tm Consistency (22%)", f"{qc_res['tm_score']:.1f}")
+                                st.metric("GC Balance (10%)", f"{qc_res['gc_score']:.1f}")
+                            with score_cols[1]:
+                                st.metric("3' Stability (20%)", f"{qc_res['three_prime_score']:.1f}")
+                                st.metric("Pattern Penalties (8%)", f"{qc_res['pattern_score']:.1f}")
+                            with score_cols[2]:
+                                st.metric("Cross-Pool Dimers (20%)", f"{qc_res['dimer_score']:.1f}")
+                                st.metric("Base Quality (8%)", f"{qc_res['quality_score']:.1f}")
+                            with score_cols[3]:
+                                st.metric("Structures (12%)", f"{qc_res['structure_score']:.1f}")
+                                st.metric("Primers Analyzed", qc_res['num_primers'])
+                            
+                            # Trouble spots
+                            st.markdown("---")
+                            st.markdown("#### ⚠️ Trouble Spots")
+                            
+                            all_flags = []
+                            if qc_res['tm_flags']:
+                                all_flags.extend([("Tm Consistency", f) for f in qc_res['tm_flags']])
+                            if qc_res['three_prime_flags']:
+                                all_flags.extend([("3' Stability", f) for f in qc_res['three_prime_flags']])
+                            if qc_res['dimer_flags']:
+                                all_flags.extend([("Cross-Dimers", f) for f in qc_res['dimer_flags']])
+                            if qc_res['structure_flags']:
+                                all_flags.extend([("Secondary Structures", f) for f in qc_res['structure_flags']])
+                            if qc_res['gc_flags']:
+                                all_flags.extend([("GC Balance", f) for f in qc_res['gc_flags']])
+                            if qc_res['pattern_flags']:
+                                all_flags.extend([("Pattern Issues", f) for f in qc_res['pattern_flags']])
+                            if qc_res['quality_flags']:
+                                all_flags.extend([("Base Quality", f) for f in qc_res['quality_flags']])
+                            
+                            if all_flags:
+                                for category, flag in all_flags:
+                                    st.warning(f"**{category}**: {flag}")
+                            else:
+                                st.success("✅ No trouble spots detected! Pool looks good.")
+                            
+                            # Per-primer breakdown
+                            st.markdown("---")
+                            with st.expander("📋 Per-Primer Details"):
+                                primer_details = []
+                                for p in qc_res['primer_results']:
+                                    primer_details.append({
+                                        'Name': p['name'],
+                                        'Type': p['type'],
+                                        'Length': p['length'],
+                                        'Tm (°C)': f"{p['tm']:.1f}" if p['tm'] > 0 else 'N/A',
+                                        'GC%': f"{p['gc']:.1f}",
+                                        "3' ΔG (kcal/mol)": f"{p['three_prime_dg']:.2f}",
+                                        'Hairpin ΔG': f"{p['hairpin_dg']:.2f}",
+                                        'G-Quad': '⚠️' if p['has_quad'] else '✅',
+                                        'Palindromes': len(p['palindromes']),
+                                        'Repeats': len(p['repeats']),
+                                        'Motifs': len(p['motifs'])
+                                    })
+                                df_primer_details = pd.DataFrame(primer_details)
+                                st.dataframe(df_primer_details, use_container_width=True)
             else:
                 st.info("👆 Create a primer pool using the form on the left")
 
