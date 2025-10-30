@@ -75,7 +75,7 @@ class PrimerPoolMember(Base):
     
     id = Column(Integer, primary_key=True)
     pool_id = Column(Integer, ForeignKey('primer_pools.id'), nullable=False)
-    primer_id = Column(Integer, ForeignKey('primers.id'), nullable=False)
+    primer_id = Column(Integer, ForeignKey('primers.id', ondelete='CASCADE'), nullable=False)
     added_at = Column(DateTime, default=datetime.utcnow)
     
     # Relationships
