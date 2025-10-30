@@ -49,6 +49,28 @@ def has_repeated_motifs(seq: str) -> Tuple[bool, List[str]]:
     return len(motifs) > 0, motifs
 
 
+def starts_with_homopolymer(seq: str, min_length: int = 3) -> bool:
+    """
+    Check if sequence starts with a homopolymer repeat (e.g., AAA, TTT, GGG, CCC).
+    
+    Args:
+        seq: DNA sequence to check
+        min_length: Minimum length of homopolymer to detect (default 3)
+    
+    Returns:
+        True if sequence starts with homopolymer, False otherwise
+    """
+    if len(seq) < min_length:
+        return False
+    
+    first_base = seq[0]
+    for i in range(1, min_length):
+        if seq[i] != first_base:
+            return False
+    
+    return True
+
+
 def check_hairpin(seq: str, stem_cutoff: int = 7, mv_conc: float = 50.0, 
                  dv_conc: float = 0.0, dntp_conc: float = 0.8, 
                  dna_conc: float = 50.0, temp_c: float = 37.0) -> Dict:
@@ -636,7 +658,16 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
     total_motifs = sum(len(r.get('repeated_motifs', [])) for r in all_results)
     repeat_penalty = min(20, total_repeats * 2)    # Max 20 points
     motif_penalty = min(60, total_motifs * 5)      # Max 60 points (heavy weight)
-    pattern_score = max(0, 100 - repeat_penalty - motif_penalty)
+    
+    # Additional penalty for indexes starting with homopolymer (e.g., AAA, TTT, GGG, CCC)
+    # Check composite sequence which starts with index (format: index+primer)
+    homopolymer_start_penalty = 0
+    if all_results:
+        first_composite = all_results[0].get('composite_sequence', '')
+        if starts_with_homopolymer(first_composite, min_length=3):
+            homopolymer_start_penalty = 20  # 20-point penalty for homopolymer start
+    
+    pattern_score = max(0, 100 - repeat_penalty - motif_penalty - homopolymer_start_penalty)
     
     # Component 3: GC content balance (10% weight)
     non_compliant_gc = sum(1 for r in all_results if not r.get('gc_analysis', {}).get('gc_compliant', True))
