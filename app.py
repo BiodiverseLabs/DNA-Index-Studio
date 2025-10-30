@@ -329,6 +329,7 @@ with tab2:
         with st.form("add_primer_form", clear_on_submit=True):
             primer_name = st.text_input("Primer Name", placeholder="e.g., FWD_Gene1")
             primer_type = st.selectbox("Type", ["Forward", "Reverse"])
+            primer_region = st.text_input("Region", value="ITS", placeholder="e.g., ITS, 16S, COI")
             primer_seq = st.text_area(
                 "Sequence (5' to 3')",
                 placeholder="ATGCGATCGATCG",
@@ -340,6 +341,8 @@ with tab2:
             if submitted:
                 if not primer_name:
                     st.error("❌ Please enter a primer name")
+                elif not primer_region:
+                    st.error("❌ Please enter a primer region")
                 elif not primer_seq:
                     st.error("❌ Please enter a primer sequence")
                 elif not all(base in 'ATGCRYSWKMBDHVN' for base in primer_seq):
@@ -353,13 +356,15 @@ with tab2:
                             primer_type=primer_type,
                             sequence=primer_seq,
                             length=len(primer_seq),
-                            gc_content=gc_val
+                            gc_content=gc_val,
+                            region=primer_region
                         )
                         # Add to session state
                         new_primer = {
                             'id': primer_id,
                             'Name': primer_name,
                             'Type': primer_type,
+                            'Region': primer_region,
                             'Sequence': primer_seq,
                             'Length': len(primer_seq),
                             'GC Content': f"{gc_val:.3f}"
