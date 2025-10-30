@@ -729,3 +729,216 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
         'problematic_cross_dimers': len([r for r in (cross_dimer_results or heteroduplex_results or []) if r.get('problematic', False)]),
         'total_primers': total_primers
     }
+
+
+def build_core_index_sets(ranked_results: List[Dict], num_forward: int = 20, num_reverse: int = 20) -> Dict:
+    """
+    Select top-scoring indexes and assign them to forward and reverse primer cohorts.
+    
+    Args:
+        ranked_results: List of index analysis results sorted by score (best first)
+        num_forward: Number of indexes to assign to forward primers
+        num_reverse: Number of indexes to assign to reverse primers
+    
+    Returns:
+        Dictionary with 'forward_indexes', 'reverse_indexes', and 'alternates'
+    """
+    if len(ranked_results) < num_forward + num_reverse:
+        raise ValueError(f"Need at least {num_forward + num_reverse} indexes, got {len(ranked_results)}")
+    
+    core_forward = ranked_results[:num_forward]
+    core_reverse = ranked_results[num_forward:num_forward + num_reverse]
+    alternates = ranked_results[num_forward + num_reverse:]
+    
+    return {
+        'forward_indexes': core_forward,
+        'reverse_indexes': core_reverse,
+        'alternates': alternates,
+        'num_forward': num_forward,
+        'num_reverse': num_reverse
+    }
+
+
+def compute_pairwise_compatibility(indexes: List[str], primer_seqs: List[str], 
+                                   interaction_type: str = 'heteroduplex') -> List[Dict]:
+    """
+    Compute pairwise compatibility matrix for index-primer combinations.
+    
+    Args:
+        indexes: List of index sequences
+        primer_seqs: List of primer sequences
+        interaction_type: 'homodimer' for same-type interactions, 'heteroduplex' for cross-type
+    
+    Returns:
+        List of interaction results with problematic interactions flagged
+    """
+    results = []
+    
+    for i, idx1 in enumerate(indexes):
+        for j, primer1 in enumerate(primer_seqs):
+            seq1 = idx1 + primer1
+            
+            for k, idx2 in enumerate(indexes):
+                if interaction_type == 'homodimer' and k <= i:
+                    continue  # Skip duplicate pairs and self-interactions
+                
+                for m, primer2 in enumerate(primer_seqs):
+                    if interaction_type == 'homodimer' and k == i and m <= j:
+                        continue
+                    
+                    seq2 = idx2 + primer2
+                    
+                    if interaction_type == 'heteroduplex':
+                        het_result = analyze_heteroduplex(seq1, seq2)
+                        results.append({
+                            'index1': idx1,
+                            'index2': idx2,
+                            'primer1': primer1,
+                            'primer2': primer2,
+                            'dg': het_result['dg'],
+                            'problematic': het_result['problematic'],
+                            'type': 'heteroduplex'
+                        })
+                    else:
+                        # For homodimer-like interactions between same-type primers
+                        het_result = analyze_heteroduplex(seq1, seq2)
+                        results.append({
+                            'index1': idx1,
+                            'index2': idx2,
+                            'primer1': primer1,
+                            'primer2': primer2,
+                            'dg': het_result['dg'],
+                            'problematic': het_result['problematic'],
+                            'type': 'cross_dimer'
+                        })
+    
+    return results
+
+
+def evaluate_core_set_compatibility(core_sets: Dict, fwd_primers: List[Dict], 
+                                    rev_primers: List[Dict]) -> Dict:
+    """
+    Evaluate comprehensive compatibility of core index sets with their primer pools.
+    
+    Args:
+        core_sets: Output from build_core_index_sets
+        fwd_primers: List of forward primer dicts with 'sequence' key
+        rev_primers: List of reverse primer dicts with 'sequence' key
+    
+    Returns:
+        Dictionary with F-F, R-R, and F-R compatibility matrices and statistics
+    """
+    fwd_indexes = [r['index'] for r in core_sets['forward_indexes']]
+    rev_indexes = [r['index'] for r in core_sets['reverse_indexes']]
+    fwd_seqs = [p['sequence'] for p in fwd_primers]
+    rev_seqs = [p['sequence'] for p in rev_primers]
+    
+    # Compute F-F interactions
+    ff_interactions = compute_pairwise_compatibility(fwd_indexes, fwd_seqs, 'cross_dimer')
+    ff_problematic = [r for r in ff_interactions if r['problematic']]
+    
+    # Compute R-R interactions
+    rr_interactions = compute_pairwise_compatibility(rev_indexes, rev_seqs, 'cross_dimer')
+    rr_problematic = [r for r in rr_interactions if r['problematic']]
+    
+    # Compute F-R interactions
+    fr_interactions = []
+    for f_idx in fwd_indexes:
+        for f_primer in fwd_seqs:
+            f_seq = f_idx + f_primer
+            for r_idx in rev_indexes:
+                for r_primer in rev_seqs:
+                    r_seq = r_idx + r_primer
+                    het_result = analyze_heteroduplex(f_seq, r_seq)
+                    fr_interactions.append({
+                        'fwd_index': f_idx,
+                        'rev_index': r_idx,
+                        'fwd_primer': f_primer,
+                        'rev_primer': r_primer,
+                        'dg': het_result['dg'],
+                        'problematic': het_result['problematic'],
+                        'type': 'heteroduplex'
+                    })
+    
+    fr_problematic = [r for r in fr_interactions if r['problematic']]
+    
+    return {
+        'ff_interactions': ff_interactions,
+        'ff_problematic': ff_problematic,
+        'ff_problematic_rate': len(ff_problematic) / len(ff_interactions) if ff_interactions else 0,
+        'rr_interactions': rr_interactions,
+        'rr_problematic': rr_problematic,
+        'rr_problematic_rate': len(rr_problematic) / len(rr_interactions) if rr_interactions else 0,
+        'fr_interactions': fr_interactions,
+        'fr_problematic': fr_problematic,
+        'fr_problematic_rate': len(fr_problematic) / len(fr_interactions) if fr_interactions else 0,
+        'total_interactions': len(ff_interactions) + len(rr_interactions) + len(fr_interactions),
+        'total_problematic': len(ff_problematic) + len(rr_problematic) + len(fr_problematic)
+    }
+
+
+def evaluate_alternate_replacements(core_sets: Dict, fwd_primers: List[Dict], 
+                                    rev_primers: List[Dict], num_alternates: int = 10) -> List[Dict]:
+    """
+    Evaluate if alternate indexes could replace core set members to improve overall quality.
+    
+    Args:
+        core_sets: Output from build_core_index_sets
+        fwd_primers: List of forward primer dicts
+        rev_primers: List of reverse primer dicts
+        num_alternates: Number of alternate indexes to test
+    
+    Returns:
+        List of replacement recommendations with justifications
+    """
+    recommendations = []
+    
+    alternates_to_test = core_sets['alternates'][:num_alternates]
+    
+    # Test each alternate as potential replacement for forward indexes
+    for alt in alternates_to_test:
+        alt_index = alt['index']
+        alt_score = alt['score_data']['overall_score']
+        
+        # Find weakest forward index
+        fwd_indexes = core_sets['forward_indexes']
+        weakest_fwd = min(fwd_indexes, key=lambda x: x['score_data']['overall_score'])
+        weakest_fwd_score = weakest_fwd['score_data']['overall_score']
+        
+        if alt_score > weakest_fwd_score:
+            # Alternate has better individual score - recommend testing
+            recommendations.append({
+                'alternate_index': alt_index,
+                'alternate_score': alt_score,
+                'replace_index': weakest_fwd['index'],
+                'replace_score': weakest_fwd_score,
+                'cohort': 'forward',
+                'score_improvement': alt_score - weakest_fwd_score,
+                'justification': f"Alternate index {alt_index} scores {alt_score:.1f} vs current {weakest_fwd['index']} at {weakest_fwd_score:.1f}"
+            })
+    
+    # Test each alternate as potential replacement for reverse indexes
+    for alt in alternates_to_test:
+        alt_index = alt['index']
+        alt_score = alt['score_data']['overall_score']
+        
+        # Find weakest reverse index
+        rev_indexes = core_sets['reverse_indexes']
+        weakest_rev = min(rev_indexes, key=lambda x: x['score_data']['overall_score'])
+        weakest_rev_score = weakest_rev['score_data']['overall_score']
+        
+        if alt_score > weakest_rev_score:
+            recommendations.append({
+                'alternate_index': alt_index,
+                'alternate_score': alt_score,
+                'replace_index': weakest_rev['index'],
+                'replace_score': weakest_rev_score,
+                'cohort': 'reverse',
+                'score_improvement': alt_score - weakest_rev_score,
+                'justification': f"Alternate index {alt_index} scores {alt_score:.1f} vs current {weakest_rev['index']} at {weakest_rev_score:.1f}"
+            })
+    
+    # Sort by score improvement
+    recommendations.sort(key=lambda x: x['score_improvement'], reverse=True)
+    
+    return recommendations
