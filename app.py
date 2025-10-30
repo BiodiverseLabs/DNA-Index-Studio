@@ -718,11 +718,13 @@ with tab4:
                 st.markdown("### 📊 Forward Primers + Index Analysis")
                 fwd_summary = []
                 for result in fwd_results:
+                    repeat_count = len(result.get('repeat_nucleotides', []))
+                    motif_count = len(result.get('repeated_motifs', []))
                     fwd_summary.append({
                         'Primer': result['primer_name'],
                         'Quality': f"{result['quality_score']:.1f}",
-                        'Repeats': '❌' if result['has_repeat_nucleotides'] else '✅',
-                        'Motifs': '❌' if result['has_repeated_motifs'] else '✅',
+                        'Repeats': f"⚠️ {repeat_count}" if repeat_count > 0 else '✅',
+                        'Motifs': f"⚠️ {motif_count}" if motif_count > 0 else '✅',
                         'Hairpin ΔG': f"{result['hairpin']['dg']:.0f}",
                         'Hairpin Status': '❌' if result['hairpin']['problematic'] else ('⚠️' if result['hairpin']['has_hairpin'] else '✅'),
                         'Dimer ΔG': f"{result['homodimer']['dg']:.0f}",
@@ -734,11 +736,13 @@ with tab4:
                 st.markdown("### 📊 Reverse Primers + Index Analysis")
                 rev_summary = []
                 for result in rev_results:
+                    repeat_count = len(result.get('repeat_nucleotides', []))
+                    motif_count = len(result.get('repeated_motifs', []))
                     rev_summary.append({
                         'Primer': result['primer_name'],
                         'Quality': f"{result['quality_score']:.1f}",
-                        'Repeats': '❌' if result['has_repeat_nucleotides'] else '✅',
-                        'Motifs': '❌' if result['has_repeated_motifs'] else '✅',
+                        'Repeats': f"⚠️ {repeat_count}" if repeat_count > 0 else '✅',
+                        'Motifs': f"⚠️ {motif_count}" if motif_count > 0 else '✅',
                         'Hairpin ΔG': f"{result['hairpin']['dg']:.0f}",
                         'Hairpin Status': '❌' if result['hairpin']['problematic'] else ('⚠️' if result['hairpin']['has_hairpin'] else '✅'),
                         'Dimer ΔG': f"{result['homodimer']['dg']:.0f}",
