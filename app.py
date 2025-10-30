@@ -9,7 +9,8 @@ from analysis_utils import (
 )
 from database import (
     init_db, find_cached_barcode_set, save_barcode_set,
-    get_all_barcode_sets, load_barcode_set_by_id, delete_barcode_set
+    get_all_barcode_sets, load_barcode_set_by_id, delete_barcode_set,
+    save_primer, get_all_primers, delete_primer, delete_all_primers
 )
 
 
@@ -31,7 +32,12 @@ if 'barcodes' not in st.session_state:
 if 'barcode_stats' not in st.session_state:
     st.session_state.barcode_stats = {}
 if 'primers' not in st.session_state:
-    st.session_state.primers = []
+    # Load primers from database on startup
+    try:
+        st.session_state.primers = get_all_primers()
+    except Exception as e:
+        print(f"Failed to load primers from database: {e}")
+        st.session_state.primers = []
 if 'loaded_set_id' not in st.session_state:
     st.session_state.loaded_set_id = None
 
@@ -330,16 +336,30 @@ with tab2:
                 elif not all(base in 'ATGCRYSWKMBDHVN' for base in primer_seq):
                     st.error("❌ Sequence must only contain valid IUPAC nucleotide codes (A, T, G, C, R, Y, S, W, K, M, B, D, H, V, N)")
                 else:
-                    new_primer = {
-                        'Name': primer_name,
-                        'Type': primer_type,
-                        'Sequence': primer_seq,
-                        'Length': len(primer_seq),
-                        'GC Content': f"{gc_content(primer_seq):.3f}"
-                    }
-                    st.session_state.primers.append(new_primer)
-                    st.success(f"✅ Added primer: {primer_name}")
-                    st.rerun()
+                    # Save primer to database
+                    try:
+                        gc_val = gc_content(primer_seq)
+                        primer_id = save_primer(
+                            name=primer_name,
+                            primer_type=primer_type,
+                            sequence=primer_seq,
+                            length=len(primer_seq),
+                            gc_content=gc_val
+                        )
+                        # Add to session state
+                        new_primer = {
+                            'id': primer_id,
+                            'Name': primer_name,
+                            'Type': primer_type,
+                            'Sequence': primer_seq,
+                            'Length': len(primer_seq),
+                            'GC Content': f"{gc_val:.3f}"
+                        }
+                        st.session_state.primers.append(new_primer)
+                        st.success(f"✅ Added primer: {primer_name}")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"❌ Failed to save primer to database: {str(e)}")
     
     with col2:
         st.subheader("Primer Library")
@@ -354,8 +374,13 @@ with tab2:
             
             with action_col1:
                 if st.button("🗑️ Clear All Primers", use_container_width=True):
-                    st.session_state.primers = []
-                    st.rerun()
+                    try:
+                        delete_all_primers()
+                        st.session_state.primers = []
+                        st.success("✅ All primers deleted")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"❌ Failed to delete primers: {str(e)}")
             
             with action_col2:
                 csv_buffer = StringIO()
@@ -374,11 +399,19 @@ with tab2:
             st.markdown("**Delete Specific Primer**")
             if st.session_state.primers:
                 primer_names = [p['Name'] for p in st.session_state.primers]
-                delete_primer = st.selectbox("Select primer to delete", primer_names)
+                delete_primer_name = st.selectbox("Select primer to delete", primer_names)
                 if st.button("❌ Delete Selected Primer"):
-                    st.session_state.primers = [p for p in st.session_state.primers if p['Name'] != delete_primer]
-                    st.success(f"Deleted primer: {delete_primer}")
-                    st.rerun()
+                    try:
+                        # Find primer ID
+                        primer_to_delete = next((p for p in st.session_state.primers if p['Name'] == delete_primer_name), None)
+                        if primer_to_delete and 'id' in primer_to_delete:
+                            delete_primer(primer_to_delete['id'])
+                        # Remove from session state
+                        st.session_state.primers = [p for p in st.session_state.primers if p['Name'] != delete_primer_name]
+                        st.success(f"✅ Deleted primer: {delete_primer_name}")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"❌ Failed to delete primer: {str(e)}")
         else:
             st.info("👆 Add primers using the form on the left")
 

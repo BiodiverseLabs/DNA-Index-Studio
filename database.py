@@ -38,6 +38,21 @@ class BarcodeSet(Base):
     def __repr__(self):
         return f"<BarcodeSet(id={self.id}, length={self.length}, count={self.barcode_count})>"
 
+class Primer(Base):
+    """Model for storing primer sequences"""
+    __tablename__ = 'primers'
+    
+    id = Column(Integer, primary_key=True)
+    name = Column(String(255), nullable=False)
+    primer_type = Column(String(50), nullable=False)  # Forward or Reverse
+    sequence = Column(Text, nullable=False)
+    length = Column(Integer, nullable=False)
+    gc_content = Column(Float, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    
+    def __repr__(self):
+        return f"<Primer(id={self.id}, name={self.name}, type={self.primer_type})>"
+
 @st.cache_resource
 def get_engine():
     """Create and cache database engine"""
@@ -233,5 +248,86 @@ def delete_barcode_set(set_id: int) -> bool:
             session.commit()
             return True
         return False
+    finally:
+        session.close()
+
+# Primer management functions
+
+def save_primer(name: str, primer_type: str, sequence: str, length: int, gc_content: float) -> int:
+    """
+    Save a primer to the database
+    
+    Returns:
+        The ID of the saved primer
+    """
+    session = get_session()
+    try:
+        primer = Primer(
+            name=name,
+            primer_type=primer_type,
+            sequence=sequence,
+            length=length,
+            gc_content=gc_content
+        )
+        
+        session.add(primer)
+        session.commit()
+        
+        return primer.id
+    finally:
+        session.close()
+
+def get_all_primers() -> List[Dict]:
+    """
+    Get all saved primers
+    
+    Returns:
+        List of dictionaries containing primer information
+    """
+    session = get_session()
+    try:
+        results = session.query(Primer).order_by(Primer.created_at.desc()).all()
+        
+        return [{
+            'id': r.id,
+            'Name': r.name,
+            'Type': r.primer_type,
+            'Sequence': r.sequence,
+            'Length': r.length,
+            'GC Content': f"{r.gc_content:.3f}"
+        } for r in results]
+    finally:
+        session.close()
+
+def delete_primer(primer_id: int) -> bool:
+    """
+    Delete a primer by ID
+    
+    Returns:
+        True if deleted, False if not found
+    """
+    session = get_session()
+    try:
+        result = session.query(Primer).filter(Primer.id == primer_id).first()
+        if result:
+            session.delete(result)
+            session.commit()
+            return True
+        return False
+    finally:
+        session.close()
+
+def delete_all_primers() -> int:
+    """
+    Delete all primers
+    
+    Returns:
+        Number of primers deleted
+    """
+    session = get_session()
+    try:
+        count = session.query(Primer).delete()
+        session.commit()
+        return count
     finally:
         session.close()
