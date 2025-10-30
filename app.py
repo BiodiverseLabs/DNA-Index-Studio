@@ -1102,14 +1102,18 @@ with tab4:
                             st.markdown("##### Forward Indexes (Top Scoring)")
                             fwd_roster = []
                             for idx_data in core_sets['forward_indexes']:
+                                sd = idx_data['score_data']
+                                status_icon = '❌ REJECTED' if sd.get('rejected', False) else '✅ Pass'
                                 fwd_roster.append({
                                     'Index': idx_data['index'],
-                                    'Overall Score': f"{idx_data['score_data']['overall_score']:.1f}",
-                                    'Quality': f"{idx_data['score_data']['primer_quality_score']:.1f}",
-                                    'Patterns': f"{idx_data['score_data']['pattern_score']:.1f}",
-                                    'GC': f"{idx_data['score_data']['gc_score']:.1f}",
-                                    'Tm': f"{idx_data['score_data']['tm_score']:.1f}",
-                                    'Structures': f"{idx_data['score_data']['structure_score']:.1f}"
+                                    'Status': status_icon,
+                                    'Overall Score': f"{sd['overall_score']:.1f}",
+                                    'Quality': f"{sd['primer_quality_score']:.1f}",
+                                    'Patterns': f"{sd['pattern_score']:.1f}",
+                                    'GC': f"{sd['gc_score']:.1f}",
+                                    'Tm': f"{sd['tm_score']:.1f}",
+                                    'Structures': f"{sd['structure_score']:.1f}",
+                                    'Rejection Reason': sd.get('rejection_reasons', [])[0] if sd.get('rejection_reasons') else ''
                                 })
                             df_fwd_roster = pd.DataFrame(fwd_roster)
                             st.dataframe(df_fwd_roster, use_container_width=True, height=300)
@@ -1118,14 +1122,18 @@ with tab4:
                             st.markdown("##### Reverse Indexes (Next Best Scoring)")
                             rev_roster = []
                             for idx_data in core_sets['reverse_indexes']:
+                                sd = idx_data['score_data']
+                                status_icon = '❌ REJECTED' if sd.get('rejected', False) else '✅ Pass'
                                 rev_roster.append({
                                     'Index': idx_data['index'],
-                                    'Overall Score': f"{idx_data['score_data']['overall_score']:.1f}",
-                                    'Quality': f"{idx_data['score_data']['primer_quality_score']:.1f}",
-                                    'Patterns': f"{idx_data['score_data']['pattern_score']:.1f}",
-                                    'GC': f"{idx_data['score_data']['gc_score']:.1f}",
-                                    'Tm': f"{idx_data['score_data']['tm_score']:.1f}",
-                                    'Structures': f"{idx_data['score_data']['structure_score']:.1f}"
+                                    'Status': status_icon,
+                                    'Overall Score': f"{sd['overall_score']:.1f}",
+                                    'Quality': f"{sd['primer_quality_score']:.1f}",
+                                    'Patterns': f"{sd['pattern_score']:.1f}",
+                                    'GC': f"{sd['gc_score']:.1f}",
+                                    'Tm': f"{sd['tm_score']:.1f}",
+                                    'Structures': f"{sd['structure_score']:.1f}",
+                                    'Rejection Reason': sd.get('rejection_reasons', [])[0] if sd.get('rejection_reasons') else ''
                                 })
                             df_rev_roster = pd.DataFrame(rev_roster)
                             st.dataframe(df_rev_roster, use_container_width=True, height=300)
@@ -1223,6 +1231,10 @@ with tab4:
                             # Calculate min edit distance for this index
                             min_edit_dist = calculate_min_edit_distance(index, all_indexes)
                             
+                            # Determine status
+                            status_icon = '❌ REJECTED' if sd.get('rejected', False) else '✅ Pass'
+                            rejection_reason = sd.get('rejection_reasons', [])[0] if sd.get('rejection_reasons') else ''
+                            
                             # Add rows for forward primers
                             for fwd_result in r['fwd_results']:
                                 repeat_count = len(fwd_result.get('repeat_nucleotides', []))
@@ -1234,11 +1246,13 @@ with tab4:
                                 detailed_data.append({
                                     'Rank': rank,
                                     'Index': index,
+                                    'Status': status_icon,
                                     'Primer': fwd_result['primer_name'],
                                     'Type': 'Fwd',
                                     'Concatenated': fwd_result['composite_sequence'],
                                     'Min Edit Dist': min_edit_dist,
                                     'Overall Score': f"{sd['overall_score']:.1f}",
+                                    'Rejection Reason': rejection_reason,
                                     'Quality': f"{fwd_result['quality_score']:.1f}",
                                     'GC%': f"{gc_analysis.get('overall_gc', 0):.1f}",
                                     'GC OK': '✅' if gc_analysis.get('gc_compliant', False) else '❌',
@@ -1264,11 +1278,13 @@ with tab4:
                                 detailed_data.append({
                                     'Rank': rank,
                                     'Index': index,
+                                    'Status': status_icon,
                                     'Primer': rev_result['primer_name'],
                                     'Type': 'Rev',
                                     'Concatenated': rev_result['composite_sequence'],
                                     'Min Edit Dist': min_edit_dist,
                                     'Overall Score': f"{sd['overall_score']:.1f}",
+                                    'Rejection Reason': rejection_reason,
                                     'Quality': f"{rev_result['quality_score']:.1f}",
                                     'GC%': f"{gc_analysis.get('overall_gc', 0):.1f}",
                                     'GC OK': '✅' if gc_analysis.get('gc_compliant', False) else '❌',

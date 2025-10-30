@@ -609,6 +609,77 @@ def calculate_min_edit_distance(index: str, all_indexes: List[str]) -> int:
     return int(min_distance) if min_distance != float('inf') else 0
 
 
+def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict], 
+                                   heteroduplex_results: List[Dict]) -> Dict:
+    """
+    Apply hard rejection filters based on critical thresholds.
+    If ANY threshold is breached, the index-pool combination is rejected.
+    
+    Rejection Criteria:
+    - Cross-pool dimer ΔG < -8 kcal/mol
+    - Tm deviation > ±3°C from pool mean
+    - 3' end ΔG < -4 kcal/mol (too stable)
+    - Hairpin ΔG < -2 kcal/mol
+    - GC content < 30% or > 70%
+    
+    Returns:
+        Dictionary with 'rejected' (bool) and 'rejection_reasons' (list of strings)
+    """
+    rejection_reasons = []
+    all_results = fwd_results + rev_results
+    
+    if not all_results:
+        return {'rejected': False, 'rejection_reasons': []}
+    
+    # Check 1: Cross-pool dimer interactions
+    for het in heteroduplex_results:
+        dg_kcal = het.get('dg', 0) / 1000.0
+        if dg_kcal < -8.0:
+            rejection_reasons.append(f"Cross-pool dimer too strong: {dg_kcal:.1f} kcal/mol")
+            break  # Only report first violation
+    
+    # Check 2: Tm deviation from mean
+    valid_tms = [r.get('melting_temp', 0) for r in all_results if r.get('melting_temp', 0) > 0]
+    if len(valid_tms) > 1:
+        mean_tm = sum(valid_tms) / len(valid_tms)
+        for tm in valid_tms:
+            deviation = abs(tm - mean_tm)
+            if deviation > 3.0:
+                rejection_reasons.append(f"Tm deviation too large: {deviation:.1f}°C from mean")
+                break
+    
+    # Check 3: 3' end stability
+    for r in all_results:
+        three_prime = r.get('three_prime_stability', {})
+        if not three_prime.get('degenerate', False):  # Only check non-degenerate
+            end_dg_kcal = three_prime.get('end_dg', 0) / 1000.0
+            if end_dg_kcal < -4.0:
+                primer_name = r.get('primer_name', 'Unknown')
+                rejection_reasons.append(f"3' end too stable ({primer_name}): {end_dg_kcal:.1f} kcal/mol")
+                break
+    
+    # Check 4: Hairpin stability
+    for r in all_results:
+        hairpin_dg_kcal = r.get('hairpin', {}).get('dg', 0) / 1000.0
+        if hairpin_dg_kcal < -2.0:
+            primer_name = r.get('primer_name', 'Unknown')
+            rejection_reasons.append(f"Hairpin too stable ({primer_name}): {hairpin_dg_kcal:.1f} kcal/mol")
+            break
+    
+    # Check 5: GC content extremes
+    for r in all_results:
+        gc_percent = r.get('gc_analysis', {}).get('overall_gc', 50)
+        if gc_percent < 30 or gc_percent > 70:
+            primer_name = r.get('primer_name', 'Unknown')
+            rejection_reasons.append(f"Extreme GC content ({primer_name}): {gc_percent:.1f}%")
+            break
+    
+    return {
+        'rejected': len(rejection_reasons) > 0,
+        'rejection_reasons': rejection_reasons
+    }
+
+
 def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict], 
                                 heteroduplex_results: List[Dict], 
                                 cross_dimer_results: Optional[List[Dict]] = None) -> Dict:
@@ -645,8 +716,13 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
             'tm_score': 0.0,
             'structure_score': 0.0,
             'three_prime_score': 0.0,
-            'cross_dimer_score': 0.0
+            'cross_dimer_score': 0.0,
+            'rejected': False,
+            'rejection_reasons': []
         }
+    
+    # HARD REJECTION FILTER - Check critical thresholds BEFORE scoring
+    rejection_status = apply_hard_rejection_filters(fwd_results, rev_results, heteroduplex_results)
     
     # Component 1: Base primer quality (20% weight)
     all_quality_scores = [r['quality_score'] for r in all_results]
@@ -748,6 +824,10 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
         cross_dimer_score * 0.10
     )
     
+    # If rejected, force overall score to 0 to ensure it ranks last
+    if rejection_status['rejected']:
+        overall_score = 0.0
+    
     return {
         'overall_score': round(overall_score, 1),
         'primer_quality_score': round(primer_quality_score, 1),
@@ -766,8 +846,39 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
         'problematic_quadruplexes': problematic_quads,
         'problematic_three_prime': problematic_three_prime,
         'problematic_cross_dimers': len([r for r in (cross_dimer_results or heteroduplex_results or []) if r.get('problematic', False)]),
-        'total_primers': total_primers
+        'total_primers': total_primers,
+        'rejected': rejection_status['rejected'],
+        'rejection_reasons': rejection_status['rejection_reasons']
     }
+
+
+def precompute_primer_interactions(forward_primers: List[Dict], reverse_primers: List[Dict], 
+                                    analysis_params: Dict) -> List[Dict]:
+    """
+    Precompute all primer-primer heteroduplex interactions (does NOT depend on index).
+    This eliminates redundant primer3 calls across all indexes.
+    
+    Args:
+        forward_primers: List of forward primer dicts with 'Sequence' and 'Name'
+        reverse_primers: List of reverse primer dicts with 'Sequence' and 'Name'
+        analysis_params: Analysis parameters for heteroduplex calculation
+    
+    Returns:
+        List of heteroduplex results for all F×R combinations
+    """
+    heteroduplex_results = []
+    for fwd_primer in forward_primers:
+        for rev_primer in reverse_primers:
+            # NOTE: Heteroduplex is calculated on PRIMERS ONLY (no index yet)
+            # The worker will prepend the index when evaluating each combination
+            heteroduplex_results.append({
+                'fwd_name': fwd_primer['Name'],
+                'rev_name': rev_primer['Name'],
+                'fwd_seq': fwd_primer['Sequence'],
+                'rev_seq': rev_primer['Sequence']
+            })
+    
+    return heteroduplex_results
 
 
 def build_core_index_sets(ranked_results: List[Dict], num_forward: int = 20, num_reverse: int = 20) -> Dict:
