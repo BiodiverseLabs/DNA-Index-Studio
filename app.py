@@ -1,0 +1,514 @@
+import streamlit as st
+import pandas as pd
+import time
+from io import StringIO
+from barcode_generator import generate_barcodes, gc_content
+from analysis_utils import (
+    has_repeat_nucleotides, has_repeated_motifs, check_hairpin, 
+    check_heteroduplex, check_homodimer, analyze_primer_index_combination
+)
+
+
+st.set_page_config(
+    page_title="DNA Barcode Generator",
+    page_icon="🧬",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+
+if 'barcodes' not in st.session_state:
+    st.session_state.barcodes = []
+if 'barcode_stats' not in st.session_state:
+    st.session_state.barcode_stats = {}
+if 'primers' not in st.session_state:
+    st.session_state.primers = []
+
+
+st.title("🧬 DNA Barcode Generator & Analysis")
+st.markdown("**Exhaustive barcode generation with comprehensive quality control for DNA sequencing**")
+
+tab1, tab2, tab3 = st.tabs(["📊 Index Generator", "🧪 Primer Manager", "🔬 Analysis"])
+
+
+with tab1:
+    st.header("Index Barcode Generator")
+    st.markdown("Generate optimized DNA barcodes using exhaustive parallel search with Levenshtein distance filtering.")
+    
+    col1, col2 = st.columns([1, 2])
+    
+    with col1:
+        st.subheader("Parameters")
+        
+        length = st.number_input(
+            "Barcode Length (bp)",
+            min_value=6,
+            max_value=15,
+            value=13,
+            help="Length of barcodes to generate"
+        )
+        
+        number = st.number_input(
+            "Number of Barcodes",
+            min_value=1,
+            max_value=384,
+            value=96,
+            help="Target number of barcodes to generate"
+        )
+        
+        min_distance = st.number_input(
+            "Minimum Levenshtein Distance",
+            min_value=1,
+            max_value=10,
+            value=7,
+            help="Minimum edit distance between any two barcodes"
+        )
+        
+        st.markdown("**GC Content Range**")
+        col_gc1, col_gc2 = st.columns(2)
+        with col_gc1:
+            min_gc = st.number_input(
+                "Min GC",
+                min_value=0.0,
+                max_value=1.0,
+                value=0.4,
+                step=0.05,
+                format="%.2f"
+            )
+        with col_gc2:
+            max_gc = st.number_input(
+                "Max GC",
+                min_value=0.0,
+                max_value=1.0,
+                value=0.6,
+                step=0.05,
+                format="%.2f"
+            )
+        
+        max_homopolymer = st.number_input(
+            "Max Homopolymer Length",
+            min_value=2,
+            max_value=6,
+            value=4,
+            help="Maximum allowed consecutive identical bases"
+        )
+        
+        processes = st.number_input(
+            "CPU Processes",
+            min_value=1,
+            max_value=16,
+            value=4,
+            help="Number of parallel processes for generation"
+        )
+        
+        if st.button("🚀 Generate Barcodes", type="primary", use_container_width=True):
+            progress_bar = st.progress(0)
+            status_text = st.empty()
+            
+            def update_progress(progress, count):
+                progress_bar.progress(min(progress, 1.0))
+                status_text.text(f"Progress: {progress*100:.1f}% | Barcodes found: {count}")
+            
+            status_text.text("Generating barcodes...")
+            start_time = time.time()
+            
+            barcodes, stats = generate_barcodes(
+                length=length,
+                number=number,
+                min_distance=min_distance,
+                min_gc=min_gc,
+                max_gc=max_gc,
+                max_homopolymer=max_homopolymer,
+                chunk_size=10000,
+                processes=processes,
+                progress_callback=update_progress
+            )
+            
+            elapsed_time = time.time() - start_time
+            
+            st.session_state.barcodes = barcodes
+            st.session_state.barcode_stats = stats
+            
+            progress_bar.progress(1.0)
+            status_text.empty()
+            
+            if len(barcodes) >= number:
+                st.success(f"✅ Successfully generated {len(barcodes)} barcodes in {elapsed_time:.2f} seconds!")
+            else:
+                st.warning(f"⚠️ Only {len(barcodes)} barcodes found (requested {number}). Try adjusting parameters.")
+    
+    with col2:
+        st.subheader("Generated Barcodes")
+        
+        if st.session_state.barcodes:
+            barcode_data = []
+            for i, barcode in enumerate(st.session_state.barcodes):
+                gc = gc_content(barcode)
+                barcode_data.append({
+                    'Index': i + 1,
+                    'Barcode': barcode,
+                    'Length': len(barcode),
+                    'GC Content': f"{gc:.3f}"
+                })
+            
+            df = pd.DataFrame(barcode_data)
+            
+            st.dataframe(df, use_container_width=True, height=400)
+            
+            st.markdown("**Statistics**")
+            stats_col1, stats_col2, stats_col3 = st.columns(3)
+            with stats_col1:
+                st.metric("Barcodes Generated", len(st.session_state.barcodes))
+            with stats_col2:
+                st.metric("Min Distance", st.session_state.barcode_stats.get('min_distance', 'N/A'))
+            with stats_col3:
+                avg_gc = sum([gc_content(b) for b in st.session_state.barcodes]) / len(st.session_state.barcodes)
+                st.metric("Avg GC Content", f"{avg_gc:.3f}")
+            
+            csv_buffer = StringIO()
+            df.to_csv(csv_buffer, index=False)
+            st.download_button(
+                label="📥 Download Barcodes (CSV)",
+                data=csv_buffer.getvalue(),
+                file_name="barcodes.csv",
+                mime="text/csv",
+                use_container_width=True
+            )
+        else:
+            st.info("👆 Configure parameters and click 'Generate Barcodes' to start")
+
+
+with tab2:
+    st.header("Primer Manager")
+    st.markdown("Store and manage forward and reverse primers for your experiments.")
+    
+    col1, col2 = st.columns([1, 2])
+    
+    with col1:
+        st.subheader("Add New Primer")
+        
+        with st.form("add_primer_form", clear_on_submit=True):
+            primer_name = st.text_input("Primer Name", placeholder="e.g., FWD_Gene1")
+            primer_type = st.selectbox("Type", ["Forward", "Reverse"])
+            primer_seq = st.text_area(
+                "Sequence (5' to 3')",
+                placeholder="ATGCGATCGATCG",
+                help="Enter DNA sequence using A, T, G, C"
+            ).strip().upper()
+            
+            submitted = st.form_submit_button("➕ Add Primer", use_container_width=True)
+            
+            if submitted:
+                if not primer_name:
+                    st.error("❌ Please enter a primer name")
+                elif not primer_seq:
+                    st.error("❌ Please enter a primer sequence")
+                elif not all(base in 'ATGC' for base in primer_seq):
+                    st.error("❌ Sequence must only contain A, T, G, C")
+                else:
+                    new_primer = {
+                        'Name': primer_name,
+                        'Type': primer_type,
+                        'Sequence': primer_seq,
+                        'Length': len(primer_seq),
+                        'GC Content': f"{gc_content(primer_seq):.3f}"
+                    }
+                    st.session_state.primers.append(new_primer)
+                    st.success(f"✅ Added primer: {primer_name}")
+                    st.rerun()
+    
+    with col2:
+        st.subheader("Primer Library")
+        
+        if st.session_state.primers:
+            df_primers = pd.DataFrame(st.session_state.primers)
+            
+            st.dataframe(df_primers, use_container_width=True, height=400)
+            
+            st.markdown("**Actions**")
+            action_col1, action_col2, action_col3 = st.columns(3)
+            
+            with action_col1:
+                if st.button("🗑️ Clear All Primers", use_container_width=True):
+                    st.session_state.primers = []
+                    st.rerun()
+            
+            with action_col2:
+                csv_buffer = StringIO()
+                df_primers.to_csv(csv_buffer, index=False)
+                st.download_button(
+                    label="📥 Export Primers (CSV)",
+                    data=csv_buffer.getvalue(),
+                    file_name="primers.csv",
+                    mime="text/csv",
+                    use_container_width=True
+                )
+            
+            with action_col3:
+                st.metric("Total Primers", len(st.session_state.primers))
+            
+            st.markdown("**Delete Specific Primer**")
+            if st.session_state.primers:
+                primer_names = [p['Name'] for p in st.session_state.primers]
+                delete_primer = st.selectbox("Select primer to delete", primer_names)
+                if st.button("❌ Delete Selected Primer"):
+                    st.session_state.primers = [p for p in st.session_state.primers if p['Name'] != delete_primer]
+                    st.success(f"Deleted primer: {delete_primer}")
+                    st.rerun()
+        else:
+            st.info("👆 Add primers using the form on the left")
+
+
+with tab3:
+    st.header("Primer-Index Combination Analysis")
+    st.markdown("Analyze primer-index combinations for quality control: repeats, motifs, hairpins, heteroduplexes, and self-dimerization.")
+    
+    if not st.session_state.barcodes:
+        st.warning("⚠️ Please generate barcodes in the 'Index Generator' tab first.")
+    elif not st.session_state.primers:
+        st.warning("⚠️ Please add primers in the 'Primer Manager' tab first.")
+    else:
+        st.subheader("Analysis Parameters")
+        
+        param_col1, param_col2, param_col3 = st.columns(3)
+        with param_col1:
+            stem_cutoff = st.number_input("Hairpin Stem Cutoff (bp)", min_value=4, max_value=12, value=7)
+        with param_col2:
+            mv_conc = st.number_input("Monovalent Cation (mM)", min_value=0.0, max_value=200.0, value=50.0)
+        with param_col3:
+            temp_c = st.number_input("Temperature (°C)", min_value=20.0, max_value=80.0, value=37.0)
+        
+        st.markdown("---")
+        st.subheader("Select Combinations to Analyze")
+        
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            forward_primers = [p for p in st.session_state.primers if p['Type'] == 'Forward']
+            reverse_primers = [p for p in st.session_state.primers if p['Type'] == 'Reverse']
+            
+            if not forward_primers:
+                st.warning("No forward primers available")
+                selected_fwd = None
+            else:
+                fwd_names = [p['Name'] for p in forward_primers]
+                selected_fwd_name = st.selectbox("Forward Primer", fwd_names)
+                selected_fwd = next(p for p in forward_primers if p['Name'] == selected_fwd_name)
+            
+            if not reverse_primers:
+                st.warning("No reverse primers available")
+                selected_rev = None
+            else:
+                rev_names = [p['Name'] for p in reverse_primers]
+                selected_rev_name = st.selectbox("Reverse Primer", rev_names)
+                selected_rev = next(p for p in reverse_primers if p['Name'] == selected_rev_name)
+        
+        with col2:
+            num_barcodes_to_show = min(20, len(st.session_state.barcodes))
+            st.info(f"Showing first {num_barcodes_to_show} barcodes for analysis")
+            
+            barcode_options = [f"Index {i+1}: {bc}" for i, bc in enumerate(st.session_state.barcodes[:num_barcodes_to_show])]
+            selected_barcode_str = st.selectbox("Select Index Barcode", barcode_options)
+            barcode_idx = int(selected_barcode_str.split(":")[0].replace("Index ", "")) - 1
+            selected_barcode = st.session_state.barcodes[barcode_idx]
+        
+        if st.button("🔬 Run Analysis", type="primary", use_container_width=True):
+            if selected_fwd and selected_rev:
+                st.markdown("---")
+                st.subheader("Analysis Results")
+                
+                analysis_params = {
+                    'stem_cutoff': stem_cutoff,
+                    'match_cutoff': 7,
+                    'mv_conc': mv_conc,
+                    'dv_conc': 0.0,
+                    'dntp_conc': 0.8,
+                    'dna_conc': 50.0,
+                    'temp_c': temp_c
+                }
+                
+                with st.spinner("Analyzing primer-index combination..."):
+                    fwd_result = analyze_primer_index_combination(
+                        selected_fwd['Sequence'],
+                        selected_barcode,
+                        analysis_params
+                    )
+                    
+                    rev_result = analyze_primer_index_combination(
+                        selected_rev['Sequence'],
+                        selected_barcode,
+                        analysis_params
+                    )
+                    
+                    heteroduplex = check_heteroduplex(
+                        selected_fwd['Sequence'] + selected_barcode,
+                        selected_rev['Sequence'],
+                        match_cutoff=analysis_params['match_cutoff'],
+                        mv_conc=analysis_params['mv_conc'],
+                        dv_conc=analysis_params['dv_conc'],
+                        dntp_conc=analysis_params['dntp_conc'],
+                        dna_conc=analysis_params['dna_conc'],
+                        temp_c=analysis_params['temp_c']
+                    )
+                
+                tab_fwd, tab_rev, tab_het = st.tabs(["Forward + Index", "Reverse + Index", "Heteroduplex (Fwd vs Rev)"])
+                
+                with tab_fwd:
+                    st.markdown(f"**Composite Sequence:** `{fwd_result['composite_sequence']}`")
+                    st.markdown(f"**Quality Score:** {fwd_result['quality_score']:.1f}/100")
+                    
+                    col_a, col_b = st.columns(2)
+                    with col_a:
+                        st.markdown("**🔁 Repeat Nucleotides**")
+                        if fwd_result['has_repeat_nucleotides']:
+                            st.error("Found consecutive identical bases:")
+                            for repeat in fwd_result['repeat_nucleotides']:
+                                st.text(f"  • {repeat}")
+                        else:
+                            st.success("✅ No consecutive repeats")
+                        
+                        st.markdown("**🔄 Repeated Motifs**")
+                        if fwd_result['has_repeated_motifs']:
+                            st.error("Found repeating 2-bp motifs:")
+                            for motif in fwd_result['repeated_motifs']:
+                                st.text(f"  • {motif}")
+                        else:
+                            st.success("✅ No repeated motifs")
+                    
+                    with col_b:
+                        st.markdown("**🔁 Hairpin Formation**")
+                        hairpin = fwd_result['hairpin']
+                        if hairpin['problematic']:
+                            st.error(f"⚠️ Problematic hairpin detected (ΔG = {hairpin['dg']:.0f} cal/mol)")
+                        elif hairpin['has_hairpin']:
+                            st.warning(f"Hairpin possible (ΔG = {hairpin['dg']:.0f} cal/mol)")
+                        else:
+                            st.success("✅ No significant hairpin")
+                        st.text(f"Tm: {hairpin['tm']:.2f}°C | ΔG: {hairpin['dg']:.0f} cal/mol")
+                        
+                        st.markdown("**🔗 Self-Dimerization**")
+                        homodimer = fwd_result['homodimer']
+                        if homodimer['problematic']:
+                            st.error(f"⚠️ Problematic homodimer (ΔG = {homodimer['dg']:.0f} cal/mol)")
+                        elif homodimer['has_homodimer']:
+                            st.warning(f"Homodimer possible (ΔG = {homodimer['dg']:.0f} cal/mol)")
+                        else:
+                            st.success("✅ No significant homodimer")
+                        st.text(f"Tm: {homodimer['tm']:.2f}°C | ΔG: {homodimer['dg']:.0f} cal/mol")
+                
+                with tab_rev:
+                    st.markdown(f"**Composite Sequence:** `{rev_result['composite_sequence']}`")
+                    st.markdown(f"**Quality Score:** {rev_result['quality_score']:.1f}/100")
+                    
+                    col_a, col_b = st.columns(2)
+                    with col_a:
+                        st.markdown("**🔁 Repeat Nucleotides**")
+                        if rev_result['has_repeat_nucleotides']:
+                            st.error("Found consecutive identical bases:")
+                            for repeat in rev_result['repeat_nucleotides']:
+                                st.text(f"  • {repeat}")
+                        else:
+                            st.success("✅ No consecutive repeats")
+                        
+                        st.markdown("**🔄 Repeated Motifs**")
+                        if rev_result['has_repeated_motifs']:
+                            st.error("Found repeating 2-bp motifs:")
+                            for motif in rev_result['repeated_motifs']:
+                                st.text(f"  • {motif}")
+                        else:
+                            st.success("✅ No repeated motifs")
+                    
+                    with col_b:
+                        st.markdown("**🔁 Hairpin Formation**")
+                        hairpin = rev_result['hairpin']
+                        if hairpin['problematic']:
+                            st.error(f"⚠️ Problematic hairpin detected (ΔG = {hairpin['dg']:.0f} cal/mol)")
+                        elif hairpin['has_hairpin']:
+                            st.warning(f"Hairpin possible (ΔG = {hairpin['dg']:.0f} cal/mol)")
+                        else:
+                            st.success("✅ No significant hairpin")
+                        st.text(f"Tm: {hairpin['tm']:.2f}°C | ΔG: {hairpin['dg']:.0f} cal/mol")
+                        
+                        st.markdown("**🔗 Self-Dimerization**")
+                        homodimer = rev_result['homodimer']
+                        if homodimer['problematic']:
+                            st.error(f"⚠️ Problematic homodimer (ΔG = {homodimer['dg']:.0f} cal/mol)")
+                        elif homodimer['has_homodimer']:
+                            st.warning(f"Homodimer possible (ΔG = {homodimer['dg']:.0f} cal/mol)")
+                        else:
+                            st.success("✅ No significant homodimer")
+                        st.text(f"Tm: {homodimer['tm']:.2f}°C | ΔG: {homodimer['dg']:.0f} cal/mol")
+                
+                with tab_het:
+                    st.markdown("**🔀 Heteroduplex Analysis (Forward vs Reverse)**")
+                    st.markdown(f"**Forward + Index:** `{fwd_result['composite_sequence']}`")
+                    st.markdown(f"**Reverse:** `{selected_rev['Sequence']}`")
+                    
+                    if heteroduplex['problematic']:
+                        st.error(f"⚠️ Problematic heteroduplex detected (ΔG = {heteroduplex['dg']:.0f} cal/mol)")
+                    elif heteroduplex['has_heteroduplex']:
+                        st.warning(f"Heteroduplex possible (ΔG = {heteroduplex['dg']:.0f} cal/mol)")
+                    else:
+                        st.success("✅ No significant heteroduplex")
+                    
+                    col_het1, col_het2 = st.columns(2)
+                    with col_het1:
+                        st.metric("Tm (°C)", f"{heteroduplex['tm']:.2f}")
+                        st.metric("ΔG (cal/mol)", f"{heteroduplex['dg']:.0f}")
+                    with col_het2:
+                        st.metric("ΔH (cal/mol)", f"{heteroduplex['dh']:.0f}")
+                        st.metric("ΔS (cal/K·mol)", f"{heteroduplex['ds']:.2f}")
+                
+                st.markdown("---")
+                st.subheader("Export Results")
+                
+                results_data = {
+                    'Analysis Type': ['Forward+Index Repeats', 'Forward+Index Motifs', 'Forward+Index Hairpin', 
+                                     'Forward+Index Homodimer', 'Reverse+Index Repeats', 'Reverse+Index Motifs',
+                                     'Reverse+Index Hairpin', 'Reverse+Index Homodimer', 'Heteroduplex'],
+                    'Status': [
+                        'Fail' if fwd_result['has_repeat_nucleotides'] else 'Pass',
+                        'Fail' if fwd_result['has_repeated_motifs'] else 'Pass',
+                        'Fail' if fwd_result['hairpin']['problematic'] else 'Pass',
+                        'Fail' if fwd_result['homodimer']['problematic'] else 'Pass',
+                        'Fail' if rev_result['has_repeat_nucleotides'] else 'Pass',
+                        'Fail' if rev_result['has_repeated_motifs'] else 'Pass',
+                        'Fail' if rev_result['hairpin']['problematic'] else 'Pass',
+                        'Fail' if rev_result['homodimer']['problematic'] else 'Pass',
+                        'Fail' if heteroduplex['problematic'] else 'Pass'
+                    ],
+                    'ΔG (cal/mol)': [
+                        'N/A', 'N/A', f"{fwd_result['hairpin']['dg']:.0f}", f"{fwd_result['homodimer']['dg']:.0f}",
+                        'N/A', 'N/A', f"{rev_result['hairpin']['dg']:.0f}", f"{rev_result['homodimer']['dg']:.0f}",
+                        f"{heteroduplex['dg']:.0f}"
+                    ]
+                }
+                
+                results_df = pd.DataFrame(results_data)
+                
+                csv_buffer = StringIO()
+                results_df.to_csv(csv_buffer, index=False)
+                st.download_button(
+                    label="📥 Download Analysis Results (CSV)",
+                    data=csv_buffer.getvalue(),
+                    file_name="analysis_results.csv",
+                    mime="text/csv"
+                )
+
+
+st.sidebar.markdown("---")
+st.sidebar.markdown("### About")
+st.sidebar.info(
+    """
+    **DNA Barcode Generator** uses exhaustive parallel search to generate optimal 
+    barcodes with Levenshtein distance filtering, ensuring robust performance 
+    in nanopore sequencing applications.
+    
+    **Features:**
+    - Exhaustive barcode generation
+    - Primer management
+    - Quality control analysis
+    - Hairpin & dimer detection
+    - Thermodynamic calculations
+    """
+)
