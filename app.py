@@ -17,6 +17,89 @@ from database import (
 )
 
 
+def detect_primer_type(name: str) -> str:
+    """Auto-detect primer type from name (F/Forward/R/Reverse)."""
+    name_upper = name.upper()
+    if '_F' in name_upper or 'FORWARD' in name_upper or name_upper.endswith('F'):
+        return 'Forward'
+    elif '_R' in name_upper or 'REVERSE' in name_upper or name_upper.endswith('R'):
+        return 'Reverse'
+    return 'Forward'
+
+
+def parse_fasta_primers(text: str) -> list:
+    """Parse FASTA format primers. Returns list of {name, sequence, type}."""
+    primers = []
+    lines = text.strip().split('\n')
+    current_name = None
+    current_seq = []
+    
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        
+        if line.startswith('>'):
+            # Save previous primer
+            if current_name and current_seq:
+                seq = ''.join(current_seq).upper()
+                if seq and all(base in 'ATGCRYSWKMBDHVN' for base in seq):
+                    primers.append({
+                        'name': current_name,
+                        'sequence': seq,
+                        'type': detect_primer_type(current_name)
+                    })
+            # Start new primer
+            current_name = line[1:].strip()
+            current_seq = []
+        else:
+            current_seq.append(line)
+    
+    # Save last primer
+    if current_name and current_seq:
+        seq = ''.join(current_seq).upper()
+        if seq and all(base in 'ATGCRYSWKMBDHVN' for base in seq):
+            primers.append({
+                'name': current_name,
+                'sequence': seq,
+                'type': detect_primer_type(current_name)
+            })
+    
+    return primers
+
+
+def parse_twocolumn_primers(text: str) -> list:
+    """Parse two-column format (name,sequence or name\\tsequence)."""
+    primers = []
+    lines = text.strip().split('\n')
+    
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        
+        # Try comma first, then tab
+        if ',' in line:
+            parts = line.split(',', 1)
+        elif '\t' in line:
+            parts = line.split('\t', 1)
+        else:
+            continue
+        
+        if len(parts) == 2:
+            name = parts[0].strip()
+            seq = parts[1].strip().upper()
+            
+            if name and seq and all(base in 'ATGCRYSWKMBDHVN' for base in seq):
+                primers.append({
+                    'name': name,
+                    'sequence': seq,
+                    'type': detect_primer_type(name)
+                })
+    
+    return primers
+
+
 st.set_page_config(
     page_title="DNA Barcode Generator",
     page_icon="🧬",
@@ -374,6 +457,87 @@ with tab2:
                         st.success(f"✅ Added primer: {primer_name}")
                     except Exception as e:
                         st.error(f"❌ Failed to save primer to database: {str(e)}")
+        
+        st.markdown("---")
+        st.subheader("📋 Bulk Primer Entry")
+        
+        with st.expander("Add Multiple Primers at Once", expanded=False):
+            bulk_format = st.radio(
+                "Input Format",
+                ["FASTA", "Two-Column (TSV/CSV)"],
+                help="FASTA: >name\\nsequence | Two-Column: name,sequence or name\\tsequence"
+            )
+            
+            bulk_region = st.text_input("Region (for all primers)", value="ITS", key="bulk_region")
+            
+            if bulk_format == "FASTA":
+                st.markdown("**Format:** `>PrimerName`  \n`SEQUENCE`")
+                bulk_text = st.text_area(
+                    "Paste FASTA entries",
+                    placeholder=">ITS5_F\nATGCGATCGATC\n>LR1_R\nTCGATCGATCGA",
+                    height=200,
+                    key="bulk_fasta"
+                )
+            else:
+                st.markdown("**Format:** `Name,Sequence` or `Name⇥Sequence` (one per line)")
+                bulk_text = st.text_area(
+                    "Paste two-column entries",
+                    placeholder="ITS5_F,ATGCGATCGATC\nLR1_R,TCGATCGATCGA",
+                    height=200,
+                    key="bulk_twocol"
+                )
+            
+            if st.button("➕ Add Bulk Primers", use_container_width=True):
+                if not bulk_text.strip():
+                    st.error("❌ Please paste primer data")
+                elif not bulk_region.strip():
+                    st.error("❌ Please enter a region")
+                else:
+                    try:
+                        # Parse primers
+                        if bulk_format == "FASTA":
+                            parsed_primers = parse_fasta_primers(bulk_text)
+                        else:
+                            parsed_primers = parse_twocolumn_primers(bulk_text)
+                        
+                        if not parsed_primers:
+                            st.error("❌ No valid primers found. Check your format.")
+                        else:
+                            # Batch insert
+                            added_count = 0
+                            errors = []
+                            
+                            for p in parsed_primers:
+                                try:
+                                    gc_val = gc_content(p['sequence'])
+                                    primer_id = save_primer(
+                                        name=p['name'],
+                                        primer_type=p['type'],
+                                        sequence=p['sequence'],
+                                        length=len(p['sequence']),
+                                        gc_content=gc_val,
+                                        region=bulk_region
+                                    )
+                                    st.session_state.primers.append({
+                                        'id': primer_id,
+                                        'Name': p['name'],
+                                        'Type': p['type'],
+                                        'Region': bulk_region,
+                                        'Sequence': p['sequence'],
+                                        'Length': len(p['sequence']),
+                                        'GC Content': f"{gc_val:.3f}"
+                                    })
+                                    added_count += 1
+                                except Exception as e:
+                                    errors.append(f"{p['name']}: {str(e)}")
+                            
+                            if added_count > 0:
+                                st.success(f"✅ Added {added_count} primer(s)")
+                            if errors:
+                                st.warning(f"⚠️ {len(errors)} error(s):\n" + "\n".join(errors[:5]))
+                            st.rerun()
+                    except Exception as e:
+                        st.error(f"❌ Parsing error: {str(e)}")
     
     with col2:
         st.subheader("Primer Library")
