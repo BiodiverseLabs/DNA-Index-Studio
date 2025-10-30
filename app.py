@@ -754,6 +754,10 @@ with tab4:
                             for fwd_result in r['fwd_results']:
                                 repeat_count = len(fwd_result.get('repeat_nucleotides', []))
                                 motif_count = len(fwd_result.get('repeated_motifs', []))
+                                gc_analysis = fwd_result.get('gc_analysis', {})
+                                three_prime = fwd_result.get('three_prime_stability', {})
+                                quad = fwd_result.get('g_quadruplex', {})
+                                
                                 detailed_data.append({
                                     'Rank': rank,
                                     'Index': index,
@@ -763,18 +767,27 @@ with tab4:
                                     'Min Edit Dist': min_edit_dist,
                                     'Overall Score': f"{sd['overall_score']:.1f}",
                                     'Quality': f"{fwd_result['quality_score']:.1f}",
+                                    'GC%': f"{gc_analysis.get('overall_gc', 0):.1f}",
+                                    'GC OK': '✅' if gc_analysis.get('gc_compliant', False) else '❌',
+                                    'Tm (°C)': f"{fwd_result.get('melting_temp', 0):.1f}",
                                     'Repeats': repeat_count,
                                     'Motifs': motif_count,
                                     'Hairpin ΔG': f"{fwd_result['hairpin']['dg']:.0f}",
                                     'Hairpin': '❌' if fwd_result['hairpin']['problematic'] else ('⚠️' if fwd_result['hairpin']['has_hairpin'] else '✅'),
                                     'Dimer ΔG': f"{fwd_result['homodimer']['dg']:.0f}",
-                                    'Dimer': '❌' if fwd_result['homodimer']['problematic'] else ('⚠️' if fwd_result['homodimer']['has_homodimer'] else '✅')
+                                    'Dimer': '❌' if fwd_result['homodimer']['problematic'] else ('⚠️' if fwd_result['homodimer']['has_homodimer'] else '✅'),
+                                    "3' Stab": '❌' if three_prime.get('problematic', False) else '✅',
+                                    'G-Quad': '❌' if quad.get('problematic', False) else '✅'
                                 })
                             
                             # Add rows for reverse primers
                             for rev_result in r['rev_results']:
                                 repeat_count = len(rev_result.get('repeat_nucleotides', []))
                                 motif_count = len(rev_result.get('repeated_motifs', []))
+                                gc_analysis = rev_result.get('gc_analysis', {})
+                                three_prime = rev_result.get('three_prime_stability', {})
+                                quad = rev_result.get('g_quadruplex', {})
+                                
                                 detailed_data.append({
                                     'Rank': rank,
                                     'Index': index,
@@ -784,12 +797,17 @@ with tab4:
                                     'Min Edit Dist': min_edit_dist,
                                     'Overall Score': f"{sd['overall_score']:.1f}",
                                     'Quality': f"{rev_result['quality_score']:.1f}",
+                                    'GC%': f"{gc_analysis.get('overall_gc', 0):.1f}",
+                                    'GC OK': '✅' if gc_analysis.get('gc_compliant', False) else '❌',
+                                    'Tm (°C)': f"{rev_result.get('melting_temp', 0):.1f}",
                                     'Repeats': repeat_count,
                                     'Motifs': motif_count,
                                     'Hairpin ΔG': f"{rev_result['hairpin']['dg']:.0f}",
                                     'Hairpin': '❌' if rev_result['hairpin']['problematic'] else ('⚠️' if rev_result['hairpin']['has_hairpin'] else '✅'),
                                     'Dimer ΔG': f"{rev_result['homodimer']['dg']:.0f}",
-                                    'Dimer': '❌' if rev_result['homodimer']['problematic'] else ('⚠️' if rev_result['homodimer']['has_homodimer'] else '✅')
+                                    'Dimer': '❌' if rev_result['homodimer']['problematic'] else ('⚠️' if rev_result['homodimer']['has_homodimer'] else '✅'),
+                                    "3' Stab": '❌' if three_prime.get('problematic', False) else '✅',
+                                    'G-Quad': '❌' if quad.get('problematic', False) else '✅'
                                 })
                         
                         df_detailed = pd.DataFrame(detailed_data)
@@ -798,9 +816,17 @@ with tab4:
                         st.markdown("**Column Guide:**")
                         st.markdown("- **Rank**: Index ranking based on overall score (1=best)")
                         st.markdown("- **Min Edit Dist**: Minimum Levenshtein distance from this index to all other indexes")
-                        st.markdown("- **Overall Score**: Aggregate score for the index-pool combination (0-100, higher is better)")
-                        st.markdown("- **Quality**: Individual primer-index quality score")
-                        st.markdown("- **Motifs weighted 3x more heavily than repeats in scoring**")
+                        st.markdown("- **Overall Score**: Comprehensive aggregate score (0-100, higher is better)")
+                        st.markdown("- **GC%**: GC content percentage (optimal range: 40-60%)")
+                        st.markdown("- **GC OK**: ✅ if within 40-60%, ❌ if outside optimal range")
+                        st.markdown("- **Tm (°C)**: Melting temperature (consistency across pool is important)")
+                        st.markdown("- **Motifs**: Heavily weighted (5x) - dinucleotide repeats like ACAC")
+                        st.markdown("- **3' Stab**: 3' end stability (❌ = overly stable, causes nonspecific priming)")
+                        st.markdown("- **G-Quad**: G-quadruplex detection (❌ = problematic for Nanopore)")
+                        st.markdown("")
+                        st.markdown("**New Scoring System (optimized for Nanopore):**")
+                        st.markdown("- Base Quality (20%), Patterns (20%), GC Balance (10%), Tm Consistency (10%)")
+                        st.markdown("- Secondary Structures (15%), 3' Stability (15%), Cross-dimers (10%)")
                         
                         # Download detailed results
                         csv_buffer = StringIO()
@@ -819,21 +845,48 @@ with tab4:
                         
                         for rank, result_data in enumerate(results, 1):
                             with st.expander(f"**Rank #{rank}: {result_data['index']}** (Score: {result_data['score_data']['overall_score']:.1f})"):
+                                # Score breakdown
+                                st.markdown("**Score Breakdown:**")
+                                sd = result_data['score_data']
+                                score_cols = st.columns(4)
+                                with score_cols[0]:
+                                    st.metric("Quality", f"{sd.get('primer_quality_score', 0):.1f}")
+                                    st.metric("Patterns", f"{sd.get('pattern_score', 0):.1f}")
+                                with score_cols[1]:
+                                    st.metric("GC Balance", f"{sd.get('gc_score', 0):.1f}")
+                                    st.metric("Tm Consistency", f"{sd.get('tm_score', 0):.1f}")
+                                with score_cols[2]:
+                                    st.metric("Structures", f"{sd.get('structure_score', 0):.1f}")
+                                    st.metric("3' Stability", f"{sd.get('three_prime_score', 0):.1f}")
+                                with score_cols[3]:
+                                    st.metric("Cross-dimers", f"{sd.get('cross_dimer_score', 0):.1f}")
+                                    if sd.get('tm_range', 0) > 0:
+                                        st.metric("Tm Range (°C)", f"{sd.get('tm_range', 0):.1f}")
+                                
+                                st.markdown("---")
+                                
                                 # Forward primers table
                                 st.markdown("##### Forward Primers + Index")
                                 fwd_summary = []
                                 for result in result_data['fwd_results']:
                                     repeat_count = len(result.get('repeat_nucleotides', []))
                                     motif_count = len(result.get('repeated_motifs', []))
+                                    gc_analysis = result.get('gc_analysis', {})
+                                    three_prime = result.get('three_prime_stability', {})
+                                    quad = result.get('g_quadruplex', {})
                                     fwd_summary.append({
                                         'Primer': result['primer_name'],
                                         'Quality': f"{result['quality_score']:.1f}",
+                                        'GC%': f"{gc_analysis.get('overall_gc', 0):.1f}",
+                                        'Tm (°C)': f"{result.get('melting_temp', 0):.1f}",
                                         'Repeats': f"⚠️ {repeat_count}" if repeat_count > 0 else '✅',
                                         'Motifs': f"⚠️ {motif_count}" if motif_count > 0 else '✅',
                                         'Hairpin ΔG': f"{result['hairpin']['dg']:.0f}",
                                         'Hairpin': '❌' if result['hairpin']['problematic'] else ('⚠️' if result['hairpin']['has_hairpin'] else '✅'),
                                         'Dimer ΔG': f"{result['homodimer']['dg']:.0f}",
-                                        'Dimer': '❌' if result['homodimer']['problematic'] else ('⚠️' if result['homodimer']['has_homodimer'] else '✅')
+                                        'Dimer': '❌' if result['homodimer']['problematic'] else ('⚠️' if result['homodimer']['has_homodimer'] else '✅'),
+                                        "3' Stab": '❌' if three_prime.get('problematic', False) else '✅',
+                                        'G-Quad': '❌' if quad.get('problematic', False) else '✅'
                                     })
                                 df_fwd = pd.DataFrame(fwd_summary)
                                 st.dataframe(df_fwd, use_container_width=True)
@@ -844,15 +897,22 @@ with tab4:
                                 for result in result_data['rev_results']:
                                     repeat_count = len(result.get('repeat_nucleotides', []))
                                     motif_count = len(result.get('repeated_motifs', []))
+                                    gc_analysis = result.get('gc_analysis', {})
+                                    three_prime = result.get('three_prime_stability', {})
+                                    quad = result.get('g_quadruplex', {})
                                     rev_summary.append({
                                         'Primer': result['primer_name'],
                                         'Quality': f"{result['quality_score']:.1f}",
+                                        'GC%': f"{gc_analysis.get('overall_gc', 0):.1f}",
+                                        'Tm (°C)': f"{result.get('melting_temp', 0):.1f}",
                                         'Repeats': f"⚠️ {repeat_count}" if repeat_count > 0 else '✅',
                                         'Motifs': f"⚠️ {motif_count}" if motif_count > 0 else '✅',
                                         'Hairpin ΔG': f"{result['hairpin']['dg']:.0f}",
                                         'Hairpin': '❌' if result['hairpin']['problematic'] else ('⚠️' if result['hairpin']['has_hairpin'] else '✅'),
                                         'Dimer ΔG': f"{result['homodimer']['dg']:.0f}",
-                                        'Dimer': '❌' if result['homodimer']['problematic'] else ('⚠️' if result['homodimer']['has_homodimer'] else '✅')
+                                        'Dimer': '❌' if result['homodimer']['problematic'] else ('⚠️' if result['homodimer']['has_homodimer'] else '✅'),
+                                        "3' Stab": '❌' if three_prime.get('problematic', False) else '✅',
+                                        'G-Quad': '❌' if quad.get('problematic', False) else '✅'
                                     })
                                 df_rev = pd.DataFrame(rev_summary)
                                 st.dataframe(df_rev, use_container_width=True)

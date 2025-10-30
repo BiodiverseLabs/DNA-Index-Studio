@@ -219,6 +219,234 @@ def check_homodimer(seq: str, mv_conc: float = 50.0, dv_conc: float = 0.0,
         }
 
 
+def analyze_gc_content(seq: str, window_size: int = 10) -> Dict:
+    """
+    Analyze GC content balance and distribution.
+    
+    Args:
+        seq: DNA sequence
+        window_size: Size of sliding window for GC distribution analysis
+    
+    Returns:
+        Dictionary with GC analysis results including overall GC%, 
+        GC windows, and compliance with optimal range (40-60%)
+    """
+    if len(seq) == 0:
+        return {
+            'overall_gc': 0.0,
+            'gc_compliant': False,
+            'gc_windows': [],
+            'extreme_windows': []
+        }
+    
+    gc_count = seq.count('G') + seq.count('C')
+    overall_gc = (gc_count / len(seq)) * 100
+    
+    # Check for extreme GC windows
+    extreme_windows = []
+    if len(seq) >= window_size:
+        for i in range(len(seq) - window_size + 1):
+            window = seq[i:i+window_size]
+            window_gc = ((window.count('G') + window.count('C')) / window_size) * 100
+            if window_gc < 30 or window_gc > 70:
+                extreme_windows.append({
+                    'position': f"{i}-{i+window_size}",
+                    'gc_percent': round(window_gc, 1),
+                    'sequence': window
+                })
+    
+    gc_compliant = 40 <= overall_gc <= 60
+    
+    return {
+        'overall_gc': round(overall_gc, 1),
+        'gc_compliant': gc_compliant,
+        'extreme_windows': extreme_windows,
+        'num_extreme_windows': len(extreme_windows)
+    }
+
+
+def has_degenerate_bases(seq: str) -> bool:
+    """Check if sequence contains IUPAC degenerate bases."""
+    degenerate = set('RYSWKMBDHVN')
+    return any(base in degenerate for base in seq.upper())
+
+
+def calculate_melting_temp(seq: str, mv_conc: float = 50.0, dv_conc: float = 0.0, 
+                          dntp_conc: float = 0.8, dna_conc: float = 50.0) -> float:
+    """
+    Calculate melting temperature (Tm) of a DNA sequence using primer3.
+    Handles IUPAC degenerate primers by using approximate model.
+    
+    Args:
+        seq: DNA sequence (may contain IUPAC degenerate codes)
+        mv_conc: Monovalent cation concentration in mM
+        dv_conc: Divalent cation concentration in mM
+        dntp_conc: dNTP concentration in mM
+        dna_conc: DNA concentration in nM
+    
+    Returns:
+        Melting temperature in Celsius (-1.0 if cannot calculate)
+    """
+    # primer3 cannot handle degenerate bases - use approximate model
+    if has_degenerate_bases(seq):
+        # Approximate Tm using Wallace rule for degenerate primers
+        # Tm ≈ 2(A+T) + 4(G+C) - simplified estimate
+        seq_upper = seq.upper()  # Normalize to uppercase
+        gc_count = seq_upper.count('G') + seq_upper.count('C')
+        at_count = seq_upper.count('A') + seq_upper.count('T')
+        # Degenerate bases: assume 50% GC contribution
+        degen_count = sum(1 for base in seq_upper if base in 'RYSWKMBDHVN')
+        approx_tm = 2 * at_count + 4 * gc_count + 3 * degen_count
+        # Adjust for salt concentration (rough approximation)
+        approx_tm += 16.6 * (mv_conc / 1000.0)
+        return round(min(approx_tm, 100.0), 2)  # Cap at 100°C
+    
+    try:
+        tm = primer3.calc_tm(
+            seq,
+            mv_conc=mv_conc,
+            dv_conc=dv_conc,
+            dntp_conc=dntp_conc,
+            dna_conc=dna_conc
+        )
+        return round(tm, 2)
+    except Exception:
+        return -1.0  # Return -1 to indicate calculation failed (not 0 which looks like valid result)
+
+
+def analyze_three_prime_stability(seq: str, mv_conc: float = 50.0, dv_conc: float = 0.0,
+                                  dntp_conc: float = 0.8, dna_conc: float = 50.0, 
+                                  temp_c: float = 37.0) -> Dict:
+    """
+    Analyze 3' end stability which drives priming efficiency and specificity.
+    High stability at 3' end can cause nonspecific priming.
+    Handles IUPAC degenerate primers by skipping thermodynamic analysis.
+    
+    Args:
+        seq: DNA sequence (may contain IUPAC degenerate codes)
+        Thermodynamic parameters for calculations
+    
+    Returns:
+        Dictionary with 3' stability analysis including:
+        - ΔG of last 5 bases
+        - 3' terminal self-complementarity
+        - Stability classification
+    """
+    if len(seq) < 5:
+        return {
+            'three_prime_end': seq,
+            'end_dg': 0.0,
+            'terminal_complement_dg': 0.0,
+            'overly_stable': False,
+            'problematic': False,
+            'degenerate': False
+        }
+    
+    three_prime_end = seq[-5:]
+    
+    # Check if sequence contains degenerate bases
+    if has_degenerate_bases(seq):
+        # Cannot perform accurate thermodynamic analysis on degenerate primers
+        # Return neutral values - don't penalize degenerate primers
+        return {
+            'three_prime_end': three_prime_end,
+            'end_dg': 0.0,
+            'terminal_complement_dg': 0.0,
+            'overly_stable': False,
+            'problematic': False,
+            'degenerate': True,
+            'warning': 'Degenerate bases detected - 3\' stability analysis skipped'
+        }
+    
+    # Calculate stability of 3' end using homodimer as proxy
+    try:
+        end_result = primer3.calc_homodimer(
+            three_prime_end,
+            mv_conc=mv_conc,
+            dv_conc=dv_conc,
+            dntp_conc=dntp_conc,
+            dna_conc=dna_conc,
+            temp_c=temp_c,
+            max_loop=30,
+            output_structure=False
+        )
+        end_dg = end_result.dg if end_result.structure_found else 0.0
+    except Exception:
+        end_dg = 0.0
+    
+    # Check terminal 3bp self-complementarity
+    try:
+        terminal_3bp = seq[-3:]
+        terminal_result = primer3.calc_homodimer(
+            terminal_3bp,
+            mv_conc=mv_conc,
+            dv_conc=dv_conc,
+            dntp_conc=dntp_conc,
+            dna_conc=dna_conc,
+            temp_c=temp_c,
+            max_loop=30,
+            output_structure=False
+        )
+        terminal_dg = terminal_result.dg if terminal_result.structure_found else 0.0
+    except Exception:
+        terminal_dg = 0.0
+    
+    # Consider overly stable if ΔG < -7000 cal/mol
+    overly_stable = end_dg < -7000 or terminal_dg < -5000
+    
+    return {
+        'three_prime_end': three_prime_end,
+        'end_dg': round(end_dg, 1),
+        'terminal_complement_dg': round(terminal_dg, 1),
+        'overly_stable': overly_stable,
+        'problematic': overly_stable,
+        'degenerate': False
+    }
+
+
+def detect_g_quadruplex(seq: str) -> Dict:
+    """
+    Detect G-quadruplex motifs which are problematic for Nanopore sequencing.
+    G-quadruplexes form from runs of 4+ Gs with appropriate spacing and cause pore blockage.
+    
+    Pattern: G{3,}N{1,7}G{3,}N{1,7}G{3,}N{1,7}G{3,}
+    
+    Args:
+        seq: DNA sequence
+    
+    Returns:
+        Dictionary with quadruplex detection results
+    """
+    # Look for patterns with 3+ Gs separated by 1-7 nucleotides
+    quad_pattern = r'G{3,}.{1,7}G{3,}.{1,7}G{3,}.{1,7}G{3,}'
+    
+    matches = []
+    for match in re.finditer(quad_pattern, seq, re.IGNORECASE):
+        matches.append({
+            'position': f"{match.start()}-{match.end()-1}",
+            'sequence': match.group()
+        })
+    
+    # Also check for simple GGGG runs
+    simple_quad_pattern = r'G{4,}'
+    for match in re.finditer(simple_quad_pattern, seq, re.IGNORECASE):
+        if len(match.group()) >= 4:
+            matches.append({
+                'position': f"{match.start()}-{match.end()-1}",
+                'sequence': match.group(),
+                'type': 'simple_run'
+            })
+    
+    has_quadruplex = len(matches) > 0
+    
+    return {
+        'has_quadruplex': has_quadruplex,
+        'quadruplex_motifs': matches,
+        'num_quadruplexes': len(matches),
+        'problematic': has_quadruplex
+    }
+
+
 def analyze_primer_index_combination(primer_seq: str, index_seq: str, 
                                     analysis_params: Optional[Dict] = None) -> Dict:
     """
@@ -267,6 +495,18 @@ def analyze_primer_index_combination(primer_seq: str, index_seq: str,
     
     homodimer_result = check_homodimer(composite_seq, **thermodynamic_params)
     
+    # NEW ANALYSES
+    gc_analysis = analyze_gc_content(composite_seq)
+    tm = calculate_melting_temp(
+        composite_seq,
+        mv_conc=thermodynamic_params['mv_conc'],
+        dv_conc=thermodynamic_params['dv_conc'],
+        dntp_conc=thermodynamic_params['dntp_conc'],
+        dna_conc=thermodynamic_params['dna_conc']
+    )
+    three_prime_analysis = analyze_three_prime_stability(composite_seq, **thermodynamic_params)
+    quadruplex_analysis = detect_g_quadruplex(composite_seq)
+    
     return {
         'composite_sequence': composite_seq,
         'has_repeat_nucleotides': has_repeats,
@@ -275,6 +515,10 @@ def analyze_primer_index_combination(primer_seq: str, index_seq: str,
         'repeated_motifs': motif_list,
         'hairpin': hairpin_result,
         'homodimer': homodimer_result,
+        'gc_analysis': gc_analysis,
+        'melting_temp': tm,
+        'three_prime_stability': three_prime_analysis,
+        'g_quadruplex': quadruplex_analysis,
         'quality_score': calculate_quality_score({
             'has_repeats': has_repeats,
             'has_motifs': has_motifs,
@@ -336,95 +580,152 @@ def calculate_min_edit_distance(index: str, all_indexes: List[str]) -> int:
 
 
 def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict], 
-                                heteroduplex_results: List[Dict]) -> Dict:
+                                heteroduplex_results: List[Dict], 
+                                cross_dimer_results: Optional[List[Dict]] = None) -> Dict:
     """
-    Calculate an aggregate score for an index-pool combination.
+    Calculate comprehensive aggregate score for an index-pool combination.
     
-    Weighted scoring system:
-    - Individual primer quality (30%): Average quality scores of all primers
-    - Repeats and motifs (30%): Penalty for problematic patterns (motifs weighted MUCH more heavily)
-    - Hairpin formation (20%): Penalty for strong hairpins
-    - Homodimer formation (10%): Penalty for self-dimerization
-    - Heteroduplex formation (10%): Penalty for cross-hybridization
+    NEW Weighted scoring system (optimized for Nanopore sequencing):
+    - Base primer quality (20%): Average quality scores of all primers
+    - Pattern penalties (20%): Repeats and motifs (motifs weighted 5x heavier)
+    - GC content balance (10%): Optimal range 40-60%, penalize extreme windows
+    - Tm consistency (10%): Melting temperature spread across pool and F/R pairs
+    - Secondary structures (15%): Hairpins + G-quadruplexes
+    - 3' end stability (15%): Overly stable 3' ends cause nonspecific priming
+    - Cross-pool dimers (10%): All primer-primer interactions (F-F, R-R, cross-pairs)
     
     Args:
         fwd_results: List of forward primer analysis results
         rev_results: List of reverse primer analysis results
-        heteroduplex_results: List of heteroduplex analysis results
+        heteroduplex_results: List of heteroduplex analysis results (F-R pairs)
+        cross_dimer_results: Optional list of all-vs-all primer dimer results
     
     Returns:
-        Dictionary with aggregate score and component breakdown
+        Dictionary with aggregate score and comprehensive component breakdown
     """
     total_primers = len(fwd_results) + len(rev_results)
+    all_results = fwd_results + rev_results
     
     if total_primers == 0:
         return {
             'overall_score': 0.0,
             'primer_quality_score': 0.0,
             'pattern_score': 0.0,
-            'hairpin_score': 0.0,
-            'homodimer_score': 0.0,
-            'heteroduplex_score': 0.0,
-            'total_repeats': 0,
-            'total_motifs': 0,
-            'problematic_hairpins': 0,
-            'problematic_homodimers': 0,
-            'problematic_heteroduplexes': 0
+            'gc_score': 0.0,
+            'tm_score': 0.0,
+            'structure_score': 0.0,
+            'three_prime_score': 0.0,
+            'cross_dimer_score': 0.0
         }
     
-    # Component 1: Average primer quality (30% weight)
-    all_quality_scores = [r['quality_score'] for r in fwd_results + rev_results]
+    # Component 1: Base primer quality (20% weight)
+    all_quality_scores = [r['quality_score'] for r in all_results]
     avg_quality = sum(all_quality_scores) / len(all_quality_scores)
     primer_quality_score = avg_quality
     
-    # Component 2: Pattern issues - Repeats and Motifs (30% weight)
-    total_repeats = sum(len(r.get('repeat_nucleotides', [])) for r in fwd_results + rev_results)
-    total_motifs = sum(len(r.get('repeated_motifs', [])) for r in fwd_results + rev_results)
+    # Component 2: Pattern penalties (20% weight)
+    total_repeats = sum(len(r.get('repeat_nucleotides', [])) for r in all_results)
+    total_motifs = sum(len(r.get('repeated_motifs', [])) for r in all_results)
+    repeat_penalty = min(20, total_repeats * 2)    # Max 20 points
+    motif_penalty = min(60, total_motifs * 5)      # Max 60 points (heavy weight)
+    pattern_score = max(0, 100 - repeat_penalty - motif_penalty)
     
-    # Penalize based on frequency (motifs weighted MUCH more heavily)
-    repeat_penalty = min(20, total_repeats * 2)    # Max 20 point penalty
-    motif_penalty = min(60, total_motifs * 5)      # Max 60 point penalty (HEAVY weight)
-    pattern_score = 100 - repeat_penalty - motif_penalty
+    # Component 3: GC content balance (10% weight)
+    non_compliant_gc = sum(1 for r in all_results if not r.get('gc_analysis', {}).get('gc_compliant', True))
+    total_extreme_windows = sum(r.get('gc_analysis', {}).get('num_extreme_windows', 0) for r in all_results)
+    gc_penalty = (non_compliant_gc / total_primers) * 50  # 50% penalty for non-compliance
+    gc_penalty += min(50, total_extreme_windows * 5)       # 5 points per extreme window (max 50)
+    gc_score = max(0, 100 - gc_penalty)
     
-    # Component 3: Hairpin formation (20% weight)
-    problematic_hairpins = sum(1 for r in fwd_results + rev_results if r['hairpin']['problematic'])
-    hairpin_penalty = (problematic_hairpins / total_primers) * 100
-    hairpin_score = 100 - hairpin_penalty
-    
-    # Component 4: Homodimer formation (10% weight)
-    problematic_homodimers = sum(1 for r in fwd_results + rev_results if r['homodimer']['problematic'])
-    homodimer_penalty = (problematic_homodimers / total_primers) * 100
-    homodimer_score = 100 - homodimer_penalty
-    
-    # Component 5: Heteroduplex formation (10% weight)
-    if heteroduplex_results:
-        problematic_heteroduplexes = sum(1 for r in heteroduplex_results if r['problematic'])
-        heteroduplex_penalty = (problematic_heteroduplexes / len(heteroduplex_results)) * 100
-        heteroduplex_score = 100 - heteroduplex_penalty
+    # Component 4: Tm consistency (10% weight)
+    # Filter out invalid Tm values (-1 or 0) - don't penalize degenerate primers
+    all_tms = [r.get('melting_temp', 0) for r in all_results if r.get('melting_temp', 0) > 0]
+    if len(all_tms) > 1:
+        tm_range = max(all_tms) - min(all_tms)
+        # Penalize if spread > 3°C (ideal is ≤2°C)
+        if tm_range > 3:
+            tm_penalty = min(100, (tm_range - 3) * 20)  # 20 points per degree over 3°C
+        else:
+            tm_penalty = 0
+        
+        # Also check F/R pair Tm differences
+        if fwd_results and rev_results:
+            fwd_tms = [r.get('melting_temp', 0) for r in fwd_results if r.get('melting_temp', 0) > 0]
+            rev_tms = [r.get('melting_temp', 0) for r in rev_results if r.get('melting_temp', 0) > 0]
+            if fwd_tms and rev_tms:
+                avg_fwd_tm = sum(fwd_tms) / len(fwd_tms)
+                avg_rev_tm = sum(rev_tms) / len(rev_tms)
+                pair_diff = abs(avg_fwd_tm - avg_rev_tm)
+                if pair_diff > 2:
+                    tm_penalty += min(50, (pair_diff - 2) * 15)  # Additional penalty for F/R mismatch
+    elif len(all_tms) == 0:
+        # No valid Tm values - likely all degenerate primers, give neutral score
+        tm_penalty = 0  # Don't penalize missing Tm data
     else:
-        problematic_heteroduplexes = 0
-        heteroduplex_score = 100.0
+        tm_penalty = 0  # Only one valid Tm, can't assess consistency
+    tm_score = max(0, 100 - tm_penalty)
+    
+    # Component 5: Secondary structures - hairpins + G-quadruplexes (15% weight)
+    problematic_hairpins = sum(1 for r in all_results if r.get('hairpin', {}).get('problematic', False))
+    problematic_quads = sum(1 for r in all_results if r.get('g_quadruplex', {}).get('problematic', False))
+    hairpin_penalty = (problematic_hairpins / total_primers) * 60  # 60% for hairpins
+    quad_penalty = (problematic_quads / total_primers) * 40         # 40% for quads
+    structure_score = max(0, 100 - hairpin_penalty - quad_penalty)
+    
+    # Component 6: 3' end stability (15% weight)
+    # Only count non-degenerate primers for 3' stability assessment
+    non_degen_primers = sum(1 for r in all_results if not r.get('three_prime_stability', {}).get('degenerate', False))
+    if non_degen_primers > 0:
+        problematic_three_prime = sum(1 for r in all_results if r.get('three_prime_stability', {}).get('problematic', False))
+        three_prime_penalty = (problematic_three_prime / non_degen_primers) * 100
+        three_prime_score = max(0, 100 - three_prime_penalty)
+    else:
+        # All primers are degenerate - give neutral score
+        problematic_three_prime = 0
+        three_prime_score = 100.0
+    
+    # Component 7: Cross-pool dimers (10% weight) - all F-F, R-R, and heteroduplexes
+    if cross_dimer_results:
+        problematic_cross_dimers = sum(1 for r in cross_dimer_results if r.get('problematic', False))
+        cross_dimer_penalty = (problematic_cross_dimers / len(cross_dimer_results)) * 100
+        cross_dimer_score = max(0, 100 - cross_dimer_penalty)
+    else:
+        # Use heteroduplex results as fallback
+        if heteroduplex_results:
+            problematic_heteroduplexes = sum(1 for r in heteroduplex_results if r.get('problematic', False))
+            cross_dimer_penalty = (problematic_heteroduplexes / len(heteroduplex_results)) * 100
+            cross_dimer_score = max(0, 100 - cross_dimer_penalty)
+        else:
+            cross_dimer_score = 100.0
     
     # Calculate weighted overall score
     overall_score = (
-        primer_quality_score * 0.30 +
-        pattern_score * 0.30 +
-        hairpin_score * 0.20 +
-        homodimer_score * 0.10 +
-        heteroduplex_score * 0.10
+        primer_quality_score * 0.20 +
+        pattern_score * 0.20 +
+        gc_score * 0.10 +
+        tm_score * 0.10 +
+        structure_score * 0.15 +
+        three_prime_score * 0.15 +
+        cross_dimer_score * 0.10
     )
     
     return {
         'overall_score': round(overall_score, 1),
         'primer_quality_score': round(primer_quality_score, 1),
         'pattern_score': round(pattern_score, 1),
-        'hairpin_score': round(hairpin_score, 1),
-        'homodimer_score': round(homodimer_score, 1),
-        'heteroduplex_score': round(heteroduplex_score, 1),
+        'gc_score': round(gc_score, 1),
+        'tm_score': round(tm_score, 1),
+        'structure_score': round(structure_score, 1),
+        'three_prime_score': round(three_prime_score, 1),
+        'cross_dimer_score': round(cross_dimer_score, 1),
         'total_repeats': total_repeats,
         'total_motifs': total_motifs,
+        'non_compliant_gc': non_compliant_gc,
+        'total_extreme_windows': total_extreme_windows,
+        'tm_range': max(all_tms) - min(all_tms) if len(all_tms) > 1 else 0,
         'problematic_hairpins': problematic_hairpins,
-        'problematic_homodimers': problematic_homodimers,
-        'problematic_heteroduplexes': problematic_heteroduplexes,
+        'problematic_quadruplexes': problematic_quads,
+        'problematic_three_prime': problematic_three_prime,
+        'problematic_cross_dimers': len([r for r in (cross_dimer_results or heteroduplex_results or []) if r.get('problematic', False)]),
         'total_primers': total_primers
     }
