@@ -982,7 +982,7 @@ def analyze_pool_qc(primers: List[Dict], target_tm: float = 60.0) -> Dict:
         three_prime_dg = three_prime.get('end_dg', 0.0) / 1000.0  # Convert to kcal/mol
         
         # Secondary structures
-        hairpin = analyze_hairpin(seq)
+        hairpin = check_hairpin(seq)
         hairpin_dg = hairpin.get('dg', 0.0) / 1000.0  # Convert to kcal/mol
         
         g_quad = detect_g_quadruplex(seq)
@@ -1155,7 +1155,7 @@ def score_cross_pool_dimers(primers: List[Dict]) -> tuple:
             if i == j:
                 continue
             
-            het = analyze_heteroduplex(p1['sequence'], p2['sequence'])
+            het = check_heteroduplex(p1['sequence'], p2['sequence'])
             dg_kcal = het['dg'] / 1000.0
             
             if dg_kcal < worst_for_p1:
