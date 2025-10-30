@@ -58,15 +58,22 @@ Preferred communication style: Simple, everyday language.
 
 The system uses edit distance (Levenshtein distance) to ensure generated barcodes are distinguishable even with sequencing errors. Both forward sequences and reverse complements are compared to prevent issues with palindromic similarities.
 
-**Quality Control Checks**:
+**Quality Control Checks** (Nanopore-Optimized):
 1. **Repeat Nucleotides**: Detects consecutive identical bases (AA, GG, CC, TT) which can cause polymerase slippage
-2. **Repeated Motifs**: Identifies two-base-pair repeating patterns (ACAC, TGTG) that create unstable structures
-3. **Hairpin Formation**: Uses thermodynamic calculations to predict intramolecular secondary structures
-4. **Homodimer/Heteroduplex Analysis**: Evaluates self-complementarity and cross-hybridization potential
+2. **Repeated Motifs**: Identifies two-base-pair repeating patterns (ACAC, TGTG) that create unstable structures - **weighted 5x heavier than repeats**
+3. **GC Content Balance**: Analyzes overall GC% and detects extreme GC windows; sequences outside 40-60% are penalized
+4. **Melting Temperature (Tm)**: Calculates and validates Tm consistency across primer pools and F/R pairs (ideal ≤2°C difference)
+5. **3' End Stability**: Evaluates ΔG of last 5 bases to detect overly stable ends that cause nonspecific priming
+6. **G-Quadruplex Detection**: Identifies G-quadruplex motifs that cause Nanopore sequencing issues
+7. **Hairpin Formation**: Uses thermodynamic calculations to predict intramolecular secondary structures
+8. **Homodimer/Heteroduplex Analysis**: Evaluates self-complementarity and cross-hybridization potential
+9. **Cross-Pool Interactions**: Analyzes F-F, R-R, and cross-pair primer dimers within pools
+
+**Degenerate Primer Support**: Handles IUPAC ambiguity codes (R, Y, S, W, K, M, B, D, H, V, N) using Wallace rule approximation for Tm calculation. Sequences with degenerate bases skip thermodynamic analysis and receive neutral scoring (no penalty).
 
 **Third-Party Integration**: primer3 library for thermodynamic calculations of secondary structures. This industry-standard tool provides accurate predictions of DNA hybridization behavior.
 
-**Rationale**: Multiple quality checks are necessary because DNA barcodes must function reliably in complex molecular environments. A single problematic sequence characteristic can compromise an entire sequencing experiment, so comprehensive analysis is essential.
+**Rationale**: Multiple quality checks are necessary because DNA barcodes must function reliably in complex molecular environments, particularly for Nanopore sequencing which has specific sensitivities to GC extremes, homopolymers, and G-quadruplexes. A single problematic sequence characteristic can compromise an entire sequencing experiment, so comprehensive analysis is essential.
 
 ### Data Processing Pipeline
 **Flow**:
@@ -170,16 +177,18 @@ The system uses edit distance (Levenshtein distance) to ensure generated barcode
   - Homodimer formation (self-complementarity)
   - Heteroduplex formation (forward/reverse cross-hybridization)
 
-**Weighted Scoring System**:
+**Weighted Scoring System** (Nanopore-Optimized):
 - **Overall Score (0-100)**: Aggregate quality metric combining all factors
-- **Component Weights**:
-  - Individual primer quality (40%): Average quality scores across all primers
-  - Repeats and motifs (20%): Pattern penalties - **motifs weighted 3x heavier than repeats**
-    - Repeat penalty: 1.5 points each (max 15)
-    - Motif penalty: 3 points each (max 30)
-  - Hairpin formation (20%): Percentage of problematic hairpins (ΔG < -9000 cal/mol)
-  - Homodimer formation (10%): Percentage of problematic dimers
-  - Heteroduplex formation (10%): Percentage of problematic cross-hybridization events
+- **Component Weights** (optimized for Nanopore PCR sequencing):
+  - Base quality (20%): Average individual primer quality scores
+  - Pattern penalties (20%): Repeats and motifs - **motifs weighted 5x heavier than repeats**
+    - Repeat penalty: 2 points each (max 20)
+    - Motif penalty: 5 points each (max 60)
+  - GC content balance (10%): Penalty for sequences outside 40-60% GC and extreme GC windows
+  - Tm consistency (10%): Penalty for pool Tm spread >3°C and F/R pair differences >2°C
+  - Secondary structures (15%): Hairpins (60%) + G-quadruplexes (40%)
+  - 3' end stability (15%): Percentage of overly stable 3' ends (ΔG < -7000 cal/mol)
+  - Cross-pool dimers (10%): F-F, R-R, and heteroduplex problematic interactions
 
 **Analysis Table Displays**:
 - **Detailed view**: Individual rows for each primer-index combination
