@@ -1,6 +1,6 @@
 import itertools
 import multiprocessing as mp
-from typing import List, Tuple, Set
+from typing import List, Tuple, Set, Optional
 import Levenshtein
 from functools import partial
 
@@ -30,7 +30,7 @@ def has_long_homopolymer(seq: str, max_length: int) -> bool:
     return False
 
 
-def min_levenshtein_distance(seq: str, existing_barcodes: List[str]) -> int:
+def min_levenshtein_distance(seq: str, existing_barcodes: List[str]) -> float:
     """Calculate minimum Levenshtein distance to any existing barcode or its reverse complement."""
     if not existing_barcodes:
         return float('inf')
@@ -88,7 +88,7 @@ def generate_barcodes(length: int = 13,
                      max_gc: float = 0.6,
                      max_homopolymer: int = 4,
                      chunk_size: int = 10000,
-                     processes: int = None,
+                     processes: Optional[int] = None,
                      progress_callback=None) -> Tuple[List[str], dict]:
     """
     Generate DNA barcodes using exhaustive search with parallel processing.

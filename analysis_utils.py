@@ -1,5 +1,5 @@
 import re
-from typing import List, Dict, Tuple
+from typing import List, Dict, Tuple, Optional
 import primer3
 
 
@@ -218,7 +218,7 @@ def check_homodimer(seq: str, mv_conc: float = 50.0, dv_conc: float = 0.0,
 
 
 def analyze_primer_index_combination(primer_seq: str, index_seq: str, 
-                                    analysis_params: Dict = None) -> Dict:
+                                    analysis_params: Optional[Dict] = None) -> Dict:
     """
     Comprehensive analysis of a primer-index combination.
     
