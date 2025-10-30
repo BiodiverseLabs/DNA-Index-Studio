@@ -1167,8 +1167,8 @@ def score_cross_pool_dimers(primers: List[Dict]) -> tuple:
             if dg_kcal < worst_dg:
                 worst_dg = dg_kcal
             
-            if dg_kcal < -9.0:
-                flags.append(f"{p1['name']} × {p2['name']}: Strong dimer ({dg_kcal:.1f} kcal/mol) - design review needed")
+            if dg_kcal < -8.0:
+                flags.append(f"{p1['name']} × {p2['name']}: Strong dimer ({dg_kcal:.1f} kcal/mol)")
         
         primer_worst_dgs[p1['name']] = worst_for_p1
     
