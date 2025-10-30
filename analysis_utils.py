@@ -659,12 +659,12 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
     repeat_penalty = min(20, total_repeats * 2)    # Max 20 points
     motif_penalty = min(60, total_motifs * 5)      # Max 60 points (heavy weight)
     
-    # Additional penalty for indexes starting with homopolymer (e.g., AAA, TTT, GGG, CCC)
+    # Additional penalty for indexes starting with homopolymer (e.g., AA, TT, GG, CC)
     # Check composite sequence which starts with index (format: index+primer)
     homopolymer_start_penalty = 0
     if all_results:
         first_composite = all_results[0].get('composite_sequence', '')
-        if starts_with_homopolymer(first_composite, min_length=3):
+        if starts_with_homopolymer(first_composite, min_length=2):
             homopolymer_start_penalty = 20  # 20-point penalty for homopolymer start
     
     pattern_score = max(0, 100 - repeat_penalty - motif_penalty - homopolymer_start_penalty)
