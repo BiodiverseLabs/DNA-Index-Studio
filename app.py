@@ -672,7 +672,7 @@ with tab3:
                             with trouble_col1:
                                 st.markdown("#### ⚠️ Trouble Spots")
                             with trouble_col2:
-                                hide_patterns = st.checkbox("Hide pattern issues", value=False, help="Hide palindromes, repeats, and motifs (useful for standard primers that can't be changed)")
+                                hide_patterns = st.checkbox("Hide pattern issues", value=True, help="Hide palindromes, repeats, and motifs (useful for standard primers that can't be changed)")
                             
                             all_flags = []
                             if qc_res['tm_flags']:
