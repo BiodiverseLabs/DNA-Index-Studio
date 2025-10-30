@@ -1,0 +1,107 @@
+# DNA Barcode Generator & Analysis
+
+## Overview
+
+This project is a DNA barcode generator and analysis tool designed for molecular biology and sequencing applications. It provides comprehensive quality control for generating optimized DNA barcodes (short nucleotide sequences) used in multiplexed sequencing experiments. The application uses exhaustive parallel search algorithms with Levenshtein distance filtering to ensure barcodes are sufficiently distinct from each other, preventing cross-contamination and misidentification in sequencing runs.
+
+The tool features:
+- Exhaustive barcode generation with configurable length and GC content constraints
+- Multi-threaded parallel processing for efficient barcode search
+- Comprehensive quality analysis including hairpin detection, homodimer formation, and heteroduplex analysis
+- Primer management for analyzing primer-index combinations
+- Interactive web interface built with Streamlit
+
+## User Preferences
+
+Preferred communication style: Simple, everyday language.
+
+## System Architecture
+
+### Frontend Architecture
+**Technology**: Streamlit web framework
+
+**Design Pattern**: Tab-based single-page application with three main sections:
+1. Index Generator - For creating new barcode sets
+2. Primer Manager - For managing and storing primer sequences
+3. Analysis - For evaluating barcode quality and compatibility
+
+**State Management**: Uses Streamlit's session_state for maintaining application state across interactions, storing:
+- Generated barcodes list
+- Barcode statistics and quality metrics
+- Primer sequences
+
+**Rationale**: Streamlit was chosen for rapid prototyping and deployment of data science applications. It provides built-in state management and reactive UI updates without requiring frontend JavaScript expertise. The tab-based layout organizes distinct workflows while maintaining easy navigation.
+
+### Backend Architecture
+**Design Pattern**: Modular functional programming with specialized utility modules
+
+**Core Modules**:
+1. `barcode_generator.py` - Handles barcode generation logic using parallel processing
+2. `analysis_utils.py` - Provides DNA sequence analysis functions (hairpins, repeats, secondary structures)
+3. `app.py` - Main application controller and UI definition
+
+**Parallel Processing Strategy**: Uses Python's multiprocessing module to distribute barcode generation across CPU cores. Candidate sequences are chunked and processed in parallel, with each worker filtering sequences based on:
+- Levenshtein distance thresholds (ensures barcodes are sufficiently different)
+- GC content constraints (maintains thermodynamic stability)
+- Homopolymer run limits (prevents sequencing errors)
+
+**Rationale**: The modular separation allows independent testing and maintenance of generation algorithms versus analysis functions. Parallel processing is essential because exhaustive barcode generation is computationally intensive - searching through all possible nucleotide combinations (4^n for length n) requires significant CPU resources.
+
+### DNA Sequence Analysis
+**Core Algorithm**: Levenshtein distance-based filtering
+
+The system uses edit distance (Levenshtein distance) to ensure generated barcodes are distinguishable even with sequencing errors. Both forward sequences and reverse complements are compared to prevent issues with palindromic similarities.
+
+**Quality Control Checks**:
+1. **Repeat Nucleotides**: Detects consecutive identical bases (AA, GG, CC, TT) which can cause polymerase slippage
+2. **Repeated Motifs**: Identifies two-base-pair repeating patterns (ACAC, TGTG) that create unstable structures
+3. **Hairpin Formation**: Uses thermodynamic calculations to predict intramolecular secondary structures
+4. **Homodimer/Heteroduplex Analysis**: Evaluates self-complementarity and cross-hybridization potential
+
+**Third-Party Integration**: primer3 library for thermodynamic calculations of secondary structures. This industry-standard tool provides accurate predictions of DNA hybridization behavior.
+
+**Rationale**: Multiple quality checks are necessary because DNA barcodes must function reliably in complex molecular environments. A single problematic sequence characteristic can compromise an entire sequencing experiment, so comprehensive analysis is essential.
+
+### Data Processing Pipeline
+**Flow**:
+1. User specifies parameters (length, GC range, distance threshold, homopolymer limits)
+2. Generate all possible sequences or sample from sequence space
+3. Chunk sequences for parallel processing
+4. Each worker filters sequences based on constraints
+5. Collect valid barcodes from all workers
+6. Perform secondary structure analysis on candidates
+7. Present results with quality metrics
+
+**Optimization Strategy**: The chunk-based processing minimizes inter-process communication overhead. Workers operate independently on subsets of candidate sequences, only returning valid results.
+
+## External Dependencies
+
+### Scientific Computing Libraries
+- **primer3-py**: DNA primer design and thermodynamic analysis
+  - Used for: Hairpin detection, homodimer analysis, heteroduplex calculations
+  - Provides: Industry-standard thermodynamic parameters for DNA hybridization
+
+- **python-Levenshtein**: Fast edit distance calculations
+  - Used for: Barcode similarity filtering
+  - Why chosen: C-based implementation significantly faster than pure Python for large-scale comparisons
+
+### Web Framework
+- **Streamlit**: Interactive web application framework
+  - Used for: User interface, data visualization, session management
+  - Provides: Reactive UI components, built-in state management, easy deployment
+
+### Data Processing
+- **pandas**: Data manipulation and tabular display
+  - Used for: Organizing barcode results, quality metrics, export functionality
+
+### Standard Library Dependencies
+- **multiprocessing**: Parallel processing for barcode generation
+- **itertools**: Sequence generation and combinatorial operations
+- **re**: Regular expression pattern matching for motif detection
+- **typing**: Type hints for code documentation and IDE support
+
+### Development Infrastructure
+- **Python 3.x**: Core runtime (version not explicitly specified, but modern features suggest 3.7+)
+- **Replit**: Development and hosting environment
+
+**Note on Database**: Currently no persistent database is implemented. All data exists in session state and can be exported to CSV. Future enhancements may add database storage for barcode libraries and experimental results.
