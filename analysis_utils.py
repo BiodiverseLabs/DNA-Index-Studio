@@ -1021,7 +1021,7 @@ def analyze_pool_qc(primers: List[Dict], target_tm: float = 60.0) -> Dict:
         })
     
     # Component 1: Tm consistency (22%)
-    tm_score, tm_flags = score_tm_consistency(primer_results, all_tms, target_tm)
+    tm_score, tm_flags, calculated_target_tm = score_tm_consistency(primer_results, all_tms, target_tm)
     
     # Component 2: 3' end stability (20%)
     three_prime_score, three_prime_flags = score_three_prime_stability(primer_results)
@@ -1069,16 +1069,21 @@ def analyze_pool_qc(primers: List[Dict], target_tm: float = 60.0) -> Dict:
         'pattern_flags': pattern_flags,
         'quality_flags': quality_flags,
         'primer_results': primer_results,
-        'num_primers': len(primers)
+        'num_primers': len(primers),
+        'target_tm': round(calculated_target_tm, 1)
     }
 
 
-def score_tm_consistency(primer_results: List[Dict], all_tms: List[float], target_tm: float) -> tuple:
-    """Score Tm consistency (22% weight)."""
+def score_tm_consistency(primer_results: List[Dict], all_tms: List[float], target_tm: float = None) -> tuple:
+    """Score Tm consistency (22% weight). If target_tm is None, uses pool mean."""
     import statistics
     
     if not all_tms:
-        return 0.0, ["No valid Tm values calculated"]
+        return 0.0, ["No valid Tm values calculated"], 0.0
+    
+    # Use pool mean as target if not specified
+    if target_tm is None:
+        target_tm = statistics.mean(all_tms)
     
     flags = []
     primer_scores = []
@@ -1097,7 +1102,7 @@ def score_tm_consistency(primer_results: List[Dict], all_tms: List[float], targe
         # Heavy penalty for >±3°C
         if deviation > 3.0:
             s_i = min(s_i, 0.2)
-            flags.append(f"{p['name']}: Tm {tm:.1f}°C is {deviation:.1f}°C from target ({target_tm}°C)")
+            flags.append(f"{p['name']}: Tm {tm:.1f}°C is {deviation:.1f}°C from pool mean ({target_tm:.1f}°C)")
         
         primer_scores.append(s_i)
     
@@ -1115,7 +1120,7 @@ def score_tm_consistency(primer_results: List[Dict], all_tms: List[float], targe
     if tm_sd > 2.0:
         flags.append(f"Pool Tm SD ({tm_sd:.1f}°C) is high - aim for <1.5°C")
     
-    return final_score, flags
+    return final_score, flags, target_tm
 
 
 def score_three_prime_stability(primer_results: List[Dict]) -> tuple:

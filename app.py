@@ -618,12 +618,7 @@ with tab3:
                     qc_pool_primers = []
                 
                 if qc_pool_primers:
-                    qc_col1, qc_col2 = st.columns([2, 1])
-                    with qc_col1:
-                        target_tm = st.number_input("Target Melting Temperature (°C)", min_value=50.0, max_value=70.0, value=60.0, step=0.5)
-                    with qc_col2:
-                        st.markdown("<br>", unsafe_allow_html=True)
-                        analyze_pool_btn = st.button("🔬 Analyze Pool QC", type="primary", use_container_width=True)
+                    analyze_pool_btn = st.button("🔬 Analyze Pool QC", type="primary", use_container_width=True)
                     
                     if analyze_pool_btn:
                         with st.spinner("Analyzing primer pool quality..."):
@@ -632,8 +627,8 @@ with tab3:
                             # Prepare primer data
                             primer_data = [{'sequence': p['Sequence'], 'name': p['Name'], 'type': p['Type']} for p in qc_pool_primers]
                             
-                            # Run QC analysis
-                            qc_results = analyze_pool_qc(primer_data, target_tm)
+                            # Run QC analysis (target_tm=None means use pool mean)
+                            qc_results = analyze_pool_qc(primer_data, target_tm=None)
                             
                             # Store in session state
                             st.session_state.pool_qc_results = {
@@ -651,9 +646,10 @@ with tab3:
                             st.markdown("---")
                             st.markdown("### 📊 Pool QC Results")
                             
-                            # Overall score
+                            # Overall score and pool mean Tm
                             score_color = "green" if qc_res['overall_score'] >= 70 else ("orange" if qc_res['overall_score'] >= 50 else "red")
                             st.markdown(f"## Overall Score: <span style='color:{score_color}; font-weight:bold;'>{qc_res['overall_score']:.1f}/100</span>", unsafe_allow_html=True)
+                            st.info(f"📊 Pool Mean Tm: **{qc_res['target_tm']:.1f}°C** (primers are scored relative to this pool average)")
                             
                             # Component scores
                             st.markdown("#### Component Scores")
