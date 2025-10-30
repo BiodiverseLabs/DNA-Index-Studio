@@ -859,6 +859,7 @@ with tab3:
                             }
                             
                             st.success("✅ Pool QC analysis complete!")
+                            st.rerun()
                     
                     # Display QC results if available
                     if 'pool_qc_results' in st.session_state and st.session_state.pool_qc_results:
