@@ -48,10 +48,11 @@ class Primer(Base):
     sequence = Column(Text, nullable=False)
     length = Column(Integer, nullable=False)
     gc_content = Column(Float, nullable=False)
+    region = Column(String(100), nullable=False, default='ITS')
     created_at = Column(DateTime, default=datetime.utcnow)
     
     def __repr__(self):
-        return f"<Primer(id={self.id}, name={self.name}, type={self.primer_type})>"
+        return f"<Primer(id={self.id}, name={self.name}, type={self.primer_type}, region={self.region})>"
 
 class PrimerPool(Base):
     """Model for storing primer pools"""
@@ -283,7 +284,7 @@ def delete_barcode_set(set_id: int) -> bool:
 
 # Primer management functions
 
-def save_primer(name: str, primer_type: str, sequence: str, length: int, gc_content: float) -> int:
+def save_primer(name: str, primer_type: str, sequence: str, length: int, gc_content: float, region: str = 'ITS') -> int:
     """
     Save a primer to the database
     
@@ -297,7 +298,8 @@ def save_primer(name: str, primer_type: str, sequence: str, length: int, gc_cont
             primer_type=primer_type,
             sequence=sequence,
             length=length,
-            gc_content=gc_content
+            gc_content=gc_content,
+            region=region
         )
         
         session.add(primer)
@@ -322,6 +324,7 @@ def get_all_primers() -> List[Dict]:
             'id': r.id,
             'Name': r.name,
             'Type': r.primer_type,
+            'Region': r.region,
             'Sequence': r.sequence,
             'Length': r.length,
             'GC Content': f"{r.gc_content:.3f}"
@@ -434,6 +437,7 @@ def get_pool_primers(pool_id: int) -> List[Dict]:
             'id': r.id,
             'Name': r.name,
             'Type': r.primer_type,
+            'Region': r.region,
             'Sequence': r.sequence,
             'Length': r.length,
             'GC Content': f"{r.gc_content:.3f}"
