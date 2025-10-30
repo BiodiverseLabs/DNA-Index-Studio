@@ -380,15 +380,18 @@ with tab2:
         
         if st.session_state.primers:
             df_primers = pd.DataFrame(st.session_state.primers)
+            # Remove ID column from display
+            display_columns = ['Name', 'Type', 'Region', 'Sequence', 'Length', 'GC Content']
+            df_primers_display = df_primers[display_columns]
             
-            st.dataframe(df_primers, use_container_width=True, height=400)
+            st.dataframe(df_primers_display, use_container_width=True, height=400)
             
             st.markdown("**Actions**")
             action_col1, action_col2 = st.columns(2)
             
             with action_col1:
                 csv_buffer = StringIO()
-                df_primers.to_csv(csv_buffer, index=False)
+                df_primers_display.to_csv(csv_buffer, index=False)
                 st.download_button(
                     label="📥 Export Primers (CSV)",
                     data=csv_buffer.getvalue(),
