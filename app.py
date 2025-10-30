@@ -669,7 +669,11 @@ with tab3:
                             
                             # Trouble spots
                             st.markdown("---")
-                            st.markdown("#### ⚠️ Trouble Spots")
+                            trouble_col1, trouble_col2 = st.columns([3, 1])
+                            with trouble_col1:
+                                st.markdown("#### ⚠️ Trouble Spots")
+                            with trouble_col2:
+                                hide_patterns = st.checkbox("Hide pattern issues", value=False, help="Hide palindromes, repeats, and motifs (useful for standard primers that can't be changed)")
                             
                             all_flags = []
                             if qc_res['tm_flags']:
@@ -682,7 +686,7 @@ with tab3:
                                 all_flags.extend([("Secondary Structures", f) for f in qc_res['structure_flags']])
                             if qc_res['gc_flags']:
                                 all_flags.extend([("GC Balance", f) for f in qc_res['gc_flags']])
-                            if qc_res['pattern_flags']:
+                            if not hide_patterns and qc_res['pattern_flags']:
                                 all_flags.extend([("Pattern Issues", f) for f in qc_res['pattern_flags']])
                             if qc_res['quality_flags']:
                                 all_flags.extend([("Base Quality", f) for f in qc_res['quality_flags']])
