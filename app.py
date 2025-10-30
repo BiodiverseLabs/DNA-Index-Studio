@@ -413,16 +413,16 @@ with tab2:
                 delete_primer_name = st.selectbox("Select primer to delete", primer_names, label_visibility="collapsed")
             
             with delete_col2:
-                if st.button("🗑️ Delete", use_container_width=True):
+                if st.button("🗑️ Delete", use_container_width=True, key="delete_primer_btn"):
                     try:
                         # Find primer ID
                         primer_to_delete = next((p for p in st.session_state.primers if p['Name'] == delete_primer_name), None)
                         if primer_to_delete and 'id' in primer_to_delete:
                             delete_primer(primer_to_delete['id'])
-                        # Remove from session state
-                        st.session_state.primers = [p for p in st.session_state.primers if p['Name'] != delete_primer_name]
-                        st.success(f"✅ Deleted primer: {delete_primer_name}")
-                        st.rerun()
+                            # Remove from session state
+                            st.session_state.primers = [p for p in st.session_state.primers if p['Name'] != delete_primer_name]
+                            st.toast(f"✅ Deleted primer: {delete_primer_name}", icon="✅")
+                            st.rerun()
                     except Exception as e:
                         st.error(f"❌ Failed to delete primer: {str(e)}")
         else:
