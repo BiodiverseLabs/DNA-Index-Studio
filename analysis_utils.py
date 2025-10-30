@@ -997,8 +997,8 @@ def analyze_pool_qc(primers: List[Dict], target_tm: float = 60.0) -> Dict:
         
         # Pattern penalties
         palindromes = detect_palindromes(seq)
-        repeats = detect_repeat_nucleotides(seq)
-        motifs = detect_repeated_motifs(seq)
+        has_repeats, repeats = has_repeat_nucleotides(seq)
+        has_motifs, motifs = has_repeated_motifs(seq)
         
         # Base quality (length check)
         length = len(seq)
