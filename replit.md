@@ -160,13 +160,37 @@ The system uses edit distance (Levenshtein distance) to ensure generated barcode
 5. **Export Results**: Download separate CSV files for forward, reverse, and heteroduplex analysis results
 
 **Pool-Based Analysis Features**:
-- Analyzes all forward primers in pool paired with selected index barcode
-- Analyzes all reverse primers in pool paired with selected index barcode
-- Evaluates heteroduplex formation for all forward/reverse primer combinations
-- Results displayed in summary tables with quality scores and status indicators (✅ pass, ⚠️ warning, ❌ fail)
-- Separate CSV exports for each analysis category
+- Analyzes **ALL indexes** in generated set against selected primer pool
+- Each analysis evaluates **concatenated primer+index sequences** (not individual sequences)
+- Composite sequence format: `primer_sequence + index_sequence`
+- Comprehensive quality checks on full concatenated sequences:
+  - Repeat nucleotides (homopolymers: AA, GG, CC, TT)
+  - Repeated motifs (dinucleotide repeats: ACAC, TGTG)
+  - Hairpin formation (intramolecular secondary structures)
+  - Homodimer formation (self-complementarity)
+  - Heteroduplex formation (forward/reverse cross-hybridization)
+
+**Weighted Scoring System**:
+- **Overall Score (0-100)**: Aggregate quality metric combining all factors
+- **Component Weights**:
+  - Individual primer quality (40%): Average quality scores across all primers
+  - Repeats and motifs (20%): Pattern penalties - **motifs weighted 3x heavier than repeats**
+    - Repeat penalty: 1.5 points each (max 15)
+    - Motif penalty: 3 points each (max 30)
+  - Hairpin formation (20%): Percentage of problematic hairpins (ΔG < -9000 cal/mol)
+  - Homodimer formation (10%): Percentage of problematic dimers
+  - Heteroduplex formation (10%): Percentage of problematic cross-hybridization events
+
+**Analysis Table Displays**:
+- **Detailed view**: Individual rows for each primer-index combination
+- **Columns**: Rank, Index, Primer name, Type (Fwd/Rev), Concatenated sequence, Min edit distance, Overall score, Quality score, Repeats count, Motifs count, Hairpin ΔG/status, Dimer ΔG/status
+- **Edit Distance**: Minimum Levenshtein distance from each index to all other indexes in the set
+- **Ranking**: Indexes sorted by overall score (best candidates at top)
+- **Expandable Details**: Per-index dropdowns showing all primer combinations and heteroduplex analysis
+- CSV export of complete detailed analysis results
 
 **Database Persistence**:
 - All primers persist across server restarts (stored in PostgreSQL)
 - All primer pools persist across server restarts
 - Pool memberships preserved in database
+- Primer Region field for organizing by target (ITS, COI, 16S, etc.)

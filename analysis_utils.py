@@ -1,6 +1,7 @@
 import re
 from typing import List, Dict, Tuple, Optional
 import primer3
+import Levenshtein
 
 
 def has_repeat_nucleotides(seq: str) -> Tuple[bool, List[str]]:
@@ -307,6 +308,29 @@ def calculate_quality_score(metrics: Dict) -> float:
     return max(0.0, score)
 
 
+def calculate_min_edit_distance(index: str, all_indexes: List[str]) -> int:
+    """
+    Calculate minimum edit distance from an index to all other indexes.
+    
+    Args:
+        index: The index barcode to compare
+        all_indexes: List of all index barcodes in the set
+    
+    Returns:
+        Minimum edit distance to any other index (excludes self)
+    """
+    if len(all_indexes) <= 1:
+        return 0
+    
+    min_distance = float('inf')
+    for other_index in all_indexes:
+        if other_index != index:
+            distance = Levenshtein.distance(index, other_index)
+            min_distance = min(min_distance, distance)
+    
+    return int(min_distance) if min_distance != float('inf') else 0
+
+
 def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict], 
                                 heteroduplex_results: List[Dict]) -> Dict:
     """
@@ -314,7 +338,7 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
     
     Weighted scoring system:
     - Individual primer quality (40%): Average quality scores of all primers
-    - Repeats and motifs (20%): Penalty for problematic patterns
+    - Repeats and motifs (20%): Penalty for problematic patterns (motifs weighted more heavily)
     - Hairpin formation (20%): Penalty for strong hairpins
     - Homodimer formation (10%): Penalty for self-dimerization
     - Heteroduplex formation (10%): Penalty for cross-hybridization
@@ -353,9 +377,9 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
     total_repeats = sum(len(r.get('repeat_nucleotides', [])) for r in fwd_results + rev_results)
     total_motifs = sum(len(r.get('repeated_motifs', [])) for r in fwd_results + rev_results)
     
-    # Penalize based on frequency
-    repeat_penalty = min(20, total_repeats * 2)  # Max 20 point penalty
-    motif_penalty = min(20, total_motifs * 1)    # Max 20 point penalty
+    # Penalize based on frequency (motifs weighted more heavily)
+    repeat_penalty = min(15, total_repeats * 1.5)  # Max 15 point penalty
+    motif_penalty = min(30, total_motifs * 3)      # Max 30 point penalty (heavier weight)
     pattern_score = 100 - repeat_penalty - motif_penalty
     
     # Component 3: Hairpin formation (20% weight)

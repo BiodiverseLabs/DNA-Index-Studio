@@ -6,7 +6,7 @@ from barcode_generator import generate_barcodes, gc_content
 from analysis_utils import (
     has_repeat_nucleotides, has_repeated_motifs, check_hairpin, 
     check_heteroduplex, check_homodimer, analyze_primer_index_combination,
-    calculate_index_pool_score
+    calculate_index_pool_score, calculate_min_edit_distance
 )
 from database import (
     init_db, find_cached_barcode_set, save_barcode_set,
@@ -737,39 +737,79 @@ with tab4:
                     # Display results if available
                     if st.session_state.analysis_results and st.session_state.analysis_results['pool_name'] == selected_pool_name:
                         st.markdown("---")
-                        st.subheader("📊 Ranked Index Results (Best to Worst)")
+                        st.subheader("📊 Detailed Primer-Index Combinations (Ranked by Index Score)")
                         
                         results = st.session_state.analysis_results['results']
+                        all_indexes = [r['index'] for r in results]
                         
-                        # Create summary table
-                        summary_data = []
-                        for r in results:
+                        # Create detailed table with individual primer-index rows
+                        detailed_data = []
+                        for rank, r in enumerate(results, 1):
+                            index = r['index']
                             sd = r['score_data']
-                            summary_data.append({
-                                'Rank': len(summary_data) + 1,
-                                'Index': r['index'],
-                                'Overall Score': f"{sd['overall_score']:.1f}",
-                                'Quality': f"{sd['primer_quality_score']:.1f}",
-                                'Patterns': f"{sd['pattern_score']:.1f}",
-                                'Hairpins': f"{sd['hairpin_score']:.1f}",
-                                'Dimers': f"{sd['homodimer_score']:.1f}",
-                                'Heteroduplex': f"{sd['heteroduplex_score']:.1f}",
-                                'Issues': f"R:{sd['total_repeats']} M:{sd['total_motifs']} H:{sd['problematic_hairpins']} D:{sd['problematic_homodimers']} X:{sd['problematic_heteroduplexes']}"
-                            })
+                            
+                            # Calculate min edit distance for this index
+                            min_edit_dist = calculate_min_edit_distance(index, all_indexes)
+                            
+                            # Add rows for forward primers
+                            for fwd_result in r['fwd_results']:
+                                repeat_count = len(fwd_result.get('repeat_nucleotides', []))
+                                motif_count = len(fwd_result.get('repeated_motifs', []))
+                                detailed_data.append({
+                                    'Rank': rank,
+                                    'Index': index,
+                                    'Primer': fwd_result['primer_name'],
+                                    'Type': 'Fwd',
+                                    'Concatenated': fwd_result['composite_sequence'],
+                                    'Min Edit Dist': min_edit_dist,
+                                    'Overall Score': f"{sd['overall_score']:.1f}",
+                                    'Quality': f"{fwd_result['quality_score']:.1f}",
+                                    'Repeats': repeat_count,
+                                    'Motifs': motif_count,
+                                    'Hairpin ΔG': f"{fwd_result['hairpin']['dg']:.0f}",
+                                    'Hairpin': '❌' if fwd_result['hairpin']['problematic'] else ('⚠️' if fwd_result['hairpin']['has_hairpin'] else '✅'),
+                                    'Dimer ΔG': f"{fwd_result['homodimer']['dg']:.0f}",
+                                    'Dimer': '❌' if fwd_result['homodimer']['problematic'] else ('⚠️' if fwd_result['homodimer']['has_homodimer'] else '✅')
+                                })
+                            
+                            # Add rows for reverse primers
+                            for rev_result in r['rev_results']:
+                                repeat_count = len(rev_result.get('repeat_nucleotides', []))
+                                motif_count = len(rev_result.get('repeated_motifs', []))
+                                detailed_data.append({
+                                    'Rank': rank,
+                                    'Index': index,
+                                    'Primer': rev_result['primer_name'],
+                                    'Type': 'Rev',
+                                    'Concatenated': rev_result['composite_sequence'],
+                                    'Min Edit Dist': min_edit_dist,
+                                    'Overall Score': f"{sd['overall_score']:.1f}",
+                                    'Quality': f"{rev_result['quality_score']:.1f}",
+                                    'Repeats': repeat_count,
+                                    'Motifs': motif_count,
+                                    'Hairpin ΔG': f"{rev_result['hairpin']['dg']:.0f}",
+                                    'Hairpin': '❌' if rev_result['hairpin']['problematic'] else ('⚠️' if rev_result['hairpin']['has_hairpin'] else '✅'),
+                                    'Dimer ΔG': f"{rev_result['homodimer']['dg']:.0f}",
+                                    'Dimer': '❌' if rev_result['homodimer']['problematic'] else ('⚠️' if rev_result['homodimer']['has_homodimer'] else '✅')
+                                })
                         
-                        df_summary = pd.DataFrame(summary_data)
-                        st.dataframe(df_summary, use_container_width=True, height=400)
+                        df_detailed = pd.DataFrame(detailed_data)
+                        st.dataframe(df_detailed, use_container_width=True, height=500)
                         
-                        st.markdown("**Score Legend:** Quality=Avg primer scores (40%), Patterns=Repeats/Motifs (20%), Hairpins (20%), Dimers (10%), Heteroduplex (10%)")
-                        st.markdown("**Issues:** R=Repeats, M=Motifs, H=Problem Hairpins, D=Problem Dimers, X=Problem Heteroduplexes")
+                        st.markdown("**Column Guide:**")
+                        st.markdown("- **Rank**: Index ranking based on overall score (1=best)")
+                        st.markdown("- **Min Edit Dist**: Minimum Levenshtein distance from this index to all other indexes")
+                        st.markdown("- **Overall Score**: Aggregate score for the index-pool combination (0-100, higher is better)")
+                        st.markdown("- **Quality**: Individual primer-index quality score")
+                        st.markdown("- **Motifs weighted 3x more heavily than repeats in scoring**")
                         
-                        # Download ranked results
+                        # Download detailed results
                         csv_buffer = StringIO()
-                        df_summary.to_csv(csv_buffer, index=False)
+                        df_detailed.to_csv(csv_buffer, index=False)
                         st.download_button(
-                            label="📥 Download Ranked Results (CSV)",
+                            label="📥 Download Detailed Results (CSV)",
                             data=csv_buffer.getvalue(),
-                            file_name=f"ranked_indexes_{selected_pool_name}.csv",
+                            file_name=f"detailed_analysis_{selected_pool_name}.csv",
                             mime="text/csv",
                             use_container_width=True
                         )
