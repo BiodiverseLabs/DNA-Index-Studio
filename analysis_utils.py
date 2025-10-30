@@ -797,7 +797,7 @@ def compute_pairwise_compatibility(indexes: List[str], primer_seqs: List[str],
                     seq2 = idx2 + primer2
                     
                     if interaction_type == 'heteroduplex':
-                        het_result = analyze_heteroduplex(seq1, seq2)
+                        het_result = check_heteroduplex(seq1, seq2)
                         results.append({
                             'index1': idx1,
                             'index2': idx2,
@@ -809,7 +809,7 @@ def compute_pairwise_compatibility(indexes: List[str], primer_seqs: List[str],
                         })
                     else:
                         # For homodimer-like interactions between same-type primers
-                        het_result = analyze_heteroduplex(seq1, seq2)
+                        het_result = check_heteroduplex(seq1, seq2)
                         results.append({
                             'index1': idx1,
                             'index2': idx2,
@@ -857,7 +857,7 @@ def evaluate_core_set_compatibility(core_sets: Dict, fwd_primers: List[Dict],
             for r_idx in rev_indexes:
                 for r_primer in rev_seqs:
                     r_seq = r_idx + r_primer
-                    het_result = analyze_heteroduplex(f_seq, r_seq)
+                    het_result = check_heteroduplex(f_seq, r_seq)
                     fr_interactions.append({
                         'fwd_index': f_idx,
                         'rev_index': r_idx,

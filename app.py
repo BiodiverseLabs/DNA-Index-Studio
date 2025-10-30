@@ -1035,9 +1035,9 @@ with tab4:
                         
                         rec_col1, rec_col2 = st.columns(2)
                         with rec_col1:
-                            num_forward = st.number_input("Number of Forward Indexes", min_value=1, max_value=min(50, len(results)), value=min(20, len(results)), key="num_fwd")
+                            num_forward = st.number_input("Number of Forward Indexes", min_value=1, max_value=min(100, len(results)), value=min(20, len(results)), key="num_fwd")
                         with rec_col2:
-                            num_reverse = st.number_input("Number of Reverse Indexes", min_value=1, max_value=min(50, len(results)), value=min(20, len(results)), key="num_rev")
+                            num_reverse = st.number_input("Number of Reverse Indexes", min_value=1, max_value=min(100, len(results)), value=min(96, len(results)), key="num_rev")
                         
                         num_alternates = st.number_input("Number of Alternates to Test", min_value=0, max_value=min(20, max(0, len(results) - num_forward - num_reverse)), value=min(10, max(0, len(results) - num_forward - num_reverse)), key="num_alt")
                         
