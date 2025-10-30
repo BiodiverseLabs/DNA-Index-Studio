@@ -2,9 +2,9 @@ import os
 import json
 from datetime import datetime
 from typing import List, Dict, Optional
-from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, Text, JSON, Index
+from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, Text, JSON, Index, ForeignKey
 from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import sessionmaker, relationship
 import streamlit as st
 
 Base = declarative_base()
@@ -52,6 +52,36 @@ class Primer(Base):
     
     def __repr__(self):
         return f"<Primer(id={self.id}, name={self.name}, type={self.primer_type})>"
+
+class PrimerPool(Base):
+    """Model for storing primer pools"""
+    __tablename__ = 'primer_pools'
+    
+    id = Column(Integer, primary_key=True)
+    name = Column(String(255), nullable=False, unique=True)
+    description = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    
+    # Relationship to pool members
+    members = relationship("PrimerPoolMember", back_populates="pool", cascade="all, delete-orphan")
+    
+    def __repr__(self):
+        return f"<PrimerPool(id={self.id}, name={self.name})>"
+
+class PrimerPoolMember(Base):
+    """Model for storing the many-to-many relationship between pools and primers"""
+    __tablename__ = 'primer_pool_members'
+    
+    id = Column(Integer, primary_key=True)
+    pool_id = Column(Integer, ForeignKey('primer_pools.id'), nullable=False)
+    primer_id = Column(Integer, ForeignKey('primers.id'), nullable=False)
+    added_at = Column(DateTime, default=datetime.utcnow)
+    
+    # Relationships
+    pool = relationship("PrimerPool", back_populates="members")
+    
+    def __repr__(self):
+        return f"<PrimerPoolMember(pool_id={self.pool_id}, primer_id={self.primer_id})>"
 
 @st.cache_resource
 def get_engine():
@@ -329,5 +359,153 @@ def delete_all_primers() -> int:
         count = session.query(Primer).delete()
         session.commit()
         return count
+    finally:
+        session.close()
+
+# Primer pool management functions
+
+def create_primer_pool(name: str, description: str = "") -> int:
+    """
+    Create a new primer pool
+    
+    Returns:
+        The ID of the created pool
+    """
+    session = get_session()
+    try:
+        pool = PrimerPool(
+            name=name,
+            description=description
+        )
+        
+        session.add(pool)
+        session.commit()
+        
+        return pool.id
+    finally:
+        session.close()
+
+def get_all_primer_pools() -> List[Dict]:
+    """
+    Get all primer pools with their primer counts
+    
+    Returns:
+        List of dictionaries containing pool information
+    """
+    session = get_session()
+    try:
+        results = session.query(PrimerPool).order_by(PrimerPool.created_at.desc()).all()
+        
+        pools = []
+        for pool in results:
+            primer_count = session.query(PrimerPoolMember).filter(
+                PrimerPoolMember.pool_id == pool.id
+            ).count()
+            
+            pools.append({
+                'id': pool.id,
+                'name': pool.name,
+                'description': pool.description or '',
+                'primer_count': primer_count,
+                'created_at': pool.created_at.strftime('%Y-%m-%d %H:%M')
+            })
+        
+        return pools
+    finally:
+        session.close()
+
+def get_pool_primers(pool_id: int) -> List[Dict]:
+    """
+    Get all primers in a specific pool
+    
+    Returns:
+        List of primer dictionaries
+    """
+    session = get_session()
+    try:
+        # Join PrimerPoolMember with Primer to get full primer details
+        results = session.query(Primer).join(
+            PrimerPoolMember, Primer.id == PrimerPoolMember.primer_id
+        ).filter(
+            PrimerPoolMember.pool_id == pool_id
+        ).all()
+        
+        return [{
+            'id': r.id,
+            'Name': r.name,
+            'Type': r.primer_type,
+            'Sequence': r.sequence,
+            'Length': r.length,
+            'GC Content': f"{r.gc_content:.3f}"
+        } for r in results]
+    finally:
+        session.close()
+
+def add_primer_to_pool(pool_id: int, primer_id: int) -> bool:
+    """
+    Add a primer to a pool
+    
+    Returns:
+        True if added, False if already exists
+    """
+    session = get_session()
+    try:
+        # Check if already exists
+        existing = session.query(PrimerPoolMember).filter(
+            PrimerPoolMember.pool_id == pool_id,
+            PrimerPoolMember.primer_id == primer_id
+        ).first()
+        
+        if existing:
+            return False
+        
+        member = PrimerPoolMember(
+            pool_id=pool_id,
+            primer_id=primer_id
+        )
+        
+        session.add(member)
+        session.commit()
+        return True
+    finally:
+        session.close()
+
+def remove_primer_from_pool(pool_id: int, primer_id: int) -> bool:
+    """
+    Remove a primer from a pool
+    
+    Returns:
+        True if removed, False if not found
+    """
+    session = get_session()
+    try:
+        result = session.query(PrimerPoolMember).filter(
+            PrimerPoolMember.pool_id == pool_id,
+            PrimerPoolMember.primer_id == primer_id
+        ).first()
+        
+        if result:
+            session.delete(result)
+            session.commit()
+            return True
+        return False
+    finally:
+        session.close()
+
+def delete_primer_pool(pool_id: int) -> bool:
+    """
+    Delete a primer pool and all its members
+    
+    Returns:
+        True if deleted, False if not found
+    """
+    session = get_session()
+    try:
+        result = session.query(PrimerPool).filter(PrimerPool.id == pool_id).first()
+        if result:
+            session.delete(result)
+            session.commit()
+            return True
+        return False
     finally:
         session.close()

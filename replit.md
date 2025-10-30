@@ -22,15 +22,17 @@ Preferred communication style: Simple, everyday language.
 ### Frontend Architecture
 **Technology**: Streamlit web framework
 
-**Design Pattern**: Tab-based single-page application with three main sections:
+**Design Pattern**: Tab-based single-page application with four main sections:
 1. Index Generator - For creating new barcode sets
 2. Primer Manager - For managing and storing primer sequences
-3. Analysis - For evaluating barcode quality and compatibility
+3. Pool Manager - For creating pools of primers for batch analysis
+4. Analysis - For evaluating primer-index combinations with comprehensive quality control
 
 **State Management**: Uses Streamlit's session_state for maintaining application state across interactions, storing:
 - Generated barcodes list
 - Barcode statistics and quality metrics
 - Primer sequences
+- Primer pools
 
 **Rationale**: Streamlit was chosen for rapid prototyping and deployment of data science applications. It provides built-in state management and reactive UI updates without requiring frontend JavaScript expertise. The tab-based layout organizes distinct workflows while maintaining easy navigation.
 
@@ -140,3 +142,31 @@ The system uses edit distance (Levenshtein distance) to ensure generated barcode
 - Composite index on (length, min_distance, min_gc, max_gc, max_homopolymer, generate_all, target_count) for fast lookups
 - Connection pooling prevents database connection overhead
 - JSON column stores barcode arrays efficiently
+
+## Primer Management System
+
+**Purpose**: Store and organize primers for quality control analysis with DNA barcodes.
+
+**Database Architecture**:
+- **Primer table**: Stores individual primers with name, type (Forward/Reverse), sequence (IUPAC codes supported), length, and GC content
+- **PrimerPool table**: Stores named collections of primers for batch analysis
+- **PrimerPoolMember table**: Many-to-many relationship linking primers to pools
+
+**Primer Pools Workflow**:
+1. **Create Primers**: Add forward and reverse primers in Primer Manager tab with IUPAC ambiguity code support
+2. **Create Pools**: Group related primers into named pools in Pool Manager tab
+3. **Add to Pool**: Select primers from library and add them to specific pools
+4. **Batch Analysis**: In Analysis tab, select a pool and index barcode to analyze ALL primer-index combinations
+5. **Export Results**: Download separate CSV files for forward, reverse, and heteroduplex analysis results
+
+**Pool-Based Analysis Features**:
+- Analyzes all forward primers in pool paired with selected index barcode
+- Analyzes all reverse primers in pool paired with selected index barcode
+- Evaluates heteroduplex formation for all forward/reverse primer combinations
+- Results displayed in summary tables with quality scores and status indicators (✅ pass, ⚠️ warning, ❌ fail)
+- Separate CSV exports for each analysis category
+
+**Database Persistence**:
+- All primers persist across server restarts (stored in PostgreSQL)
+- All primer pools persist across server restarts
+- Pool memberships preserved in database

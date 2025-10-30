@@ -10,7 +10,9 @@ from analysis_utils import (
 from database import (
     init_db, find_cached_barcode_set, save_barcode_set,
     get_all_barcode_sets, load_barcode_set_by_id, delete_barcode_set,
-    save_primer, get_all_primers, delete_primer, delete_all_primers
+    save_primer, get_all_primers, delete_primer, delete_all_primers,
+    create_primer_pool, get_all_primer_pools, get_pool_primers,
+    add_primer_to_pool, remove_primer_from_pool, delete_primer_pool
 )
 
 
@@ -38,6 +40,13 @@ if 'primers' not in st.session_state:
     except Exception as e:
         print(f"Failed to load primers from database: {e}")
         st.session_state.primers = []
+if 'primer_pools' not in st.session_state:
+    # Load primer pools from database on startup
+    try:
+        st.session_state.primer_pools = get_all_primer_pools()
+    except Exception as e:
+        print(f"Failed to load primer pools from database: {e}")
+        st.session_state.primer_pools = []
 if 'loaded_set_id' not in st.session_state:
     st.session_state.loaded_set_id = None
 
@@ -45,7 +54,7 @@ if 'loaded_set_id' not in st.session_state:
 st.title("🧬 DNA Barcode Generator & Analysis")
 st.markdown("**Exhaustive barcode generation with comprehensive quality control for DNA sequencing**")
 
-tab1, tab2, tab3 = st.tabs(["📊 Index Generator", "🧪 Primer Manager", "🔬 Analysis"])
+tab1, tab2, tab3, tab4 = st.tabs(["📊 Index Generator", "🧪 Primer Manager", "💧 Pool Manager", "🔬 Analysis"])
 
 
 with tab1:
@@ -413,13 +422,142 @@ with tab2:
 
 
 with tab3:
+    st.header("Primer Pool Manager")
+    st.markdown("Create and manage pools of primers for analysis. Pools group primers that will be paired with indexes.")
+    
+    if not st.session_state.primers:
+        st.warning("⚠️ Please add primers in the 'Primer Manager' tab first.")
+    else:
+        col1, col2 = st.columns([1, 2])
+        
+        with col1:
+            st.subheader("Create New Pool")
+            
+            with st.form("create_pool_form", clear_on_submit=True):
+                pool_name = st.text_input("Pool Name", placeholder="e.g., Human_Primers_Set1")
+                pool_description = st.text_area(
+                    "Description (optional)",
+                    placeholder="Brief description of this primer pool"
+                )
+                
+                submitted = st.form_submit_button("➕ Create Pool", use_container_width=True)
+                
+                if submitted:
+                    if not pool_name:
+                        st.error("❌ Please enter a pool name")
+                    else:
+                        try:
+                            pool_id = create_primer_pool(pool_name, pool_description)
+                            # Reload pools
+                            st.session_state.primer_pools = get_all_primer_pools()
+                            st.success(f"✅ Created pool: {pool_name}")
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"❌ Failed to create pool: {str(e)}")
+        
+        with col2:
+            st.subheader("Primer Pools")
+            
+            if st.session_state.primer_pools:
+                # Display pools as a table
+                df_pools = pd.DataFrame(st.session_state.primer_pools)
+                st.dataframe(df_pools[['name', 'primer_count', 'description', 'created_at']], 
+                           use_container_width=True, height=250)
+                
+                st.markdown("---")
+                st.markdown("**Manage Pool Primers**")
+                
+                # Pool selection
+                pool_names = [p['name'] for p in st.session_state.primer_pools]
+                selected_pool_name = st.selectbox("Select pool to manage", pool_names)
+                selected_pool = next((p for p in st.session_state.primer_pools if p['name'] == selected_pool_name), None)
+                
+                if selected_pool:
+                    pool_id = selected_pool['id']
+                    
+                    # Get primers in this pool
+                    try:
+                        pool_primers = get_pool_primers(pool_id)
+                    except Exception as e:
+                        st.error(f"❌ Failed to load pool primers: {str(e)}")
+                        pool_primers = []
+                    
+                    manage_col1, manage_col2 = st.columns(2)
+                    
+                    with manage_col1:
+                        st.markdown(f"**Add Primers to {selected_pool_name}**")
+                        
+                        # Get primers not yet in the pool
+                        pool_primer_ids = {p['id'] for p in pool_primers}
+                        available_primers = [p for p in st.session_state.primers if p['id'] not in pool_primer_ids]
+                        
+                        if available_primers:
+                            available_names = [f"{p['Name']} ({p['Type']})" for p in available_primers]
+                            selected_primer_display = st.selectbox("Select primer to add", available_names)
+                            selected_primer_idx = available_names.index(selected_primer_display)
+                            selected_primer = available_primers[selected_primer_idx]
+                            
+                            if st.button("➕ Add to Pool", use_container_width=True):
+                                try:
+                                    add_primer_to_pool(pool_id, selected_primer['id'])
+                                    st.success(f"✅ Added {selected_primer['Name']} to pool")
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(f"❌ Failed to add primer: {str(e)}")
+                        else:
+                            st.info("All primers are already in this pool")
+                    
+                    with manage_col2:
+                        st.markdown(f"**Primers in {selected_pool_name}** ({len(pool_primers)})")
+                        
+                        if pool_primers:
+                            df_pool_primers = pd.DataFrame(pool_primers)
+                            st.dataframe(df_pool_primers[['Name', 'Type', 'Sequence']], 
+                                       use_container_width=True, height=200)
+                            
+                            # Remove primer from pool
+                            pool_primer_names = [f"{p['Name']} ({p['Type']})" for p in pool_primers]
+                            remove_primer_display = st.selectbox("Select primer to remove", pool_primer_names)
+                            remove_primer_idx = pool_primer_names.index(remove_primer_display)
+                            remove_primer = pool_primers[remove_primer_idx]
+                            
+                            if st.button("🗑️ Remove from Pool", use_container_width=True):
+                                try:
+                                    remove_primer_from_pool(pool_id, remove_primer['id'])
+                                    st.success(f"✅ Removed {remove_primer['Name']} from pool")
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(f"❌ Failed to remove primer: {str(e)}")
+                        else:
+                            st.info("No primers in this pool yet")
+                    
+                    st.markdown("---")
+                    
+                    # Delete pool
+                    delete_col1, delete_col2 = st.columns([3, 1])
+                    with delete_col1:
+                        st.markdown(f"**Delete Pool: {selected_pool_name}**")
+                    with delete_col2:
+                        if st.button("🗑️ Delete Pool", use_container_width=True):
+                            try:
+                                delete_primer_pool(pool_id)
+                                st.session_state.primer_pools = get_all_primer_pools()
+                                st.success(f"✅ Deleted pool: {selected_pool_name}")
+                                st.rerun()
+                            except Exception as e:
+                                st.error(f"❌ Failed to delete pool: {str(e)}")
+            else:
+                st.info("👆 Create a primer pool using the form on the left")
+
+
+with tab4:
     st.header("Primer-Index Combination Analysis")
     st.markdown("Analyze primer-index combinations for quality control: repeats, motifs, hairpins, heteroduplexes, and self-dimerization.")
     
     if not st.session_state.barcodes:
         st.warning("⚠️ Please generate barcodes in the 'Index Generator' tab first.")
-    elif not st.session_state.primers:
-        st.warning("⚠️ Please add primers in the 'Primer Manager' tab first.")
+    elif not st.session_state.primer_pools or len(st.session_state.primer_pools) == 0:
+        st.warning("⚠️ Please create a primer pool in the 'Pool Manager' tab first.")
     else:
         st.subheader("Analysis Parameters")
         
@@ -432,29 +570,34 @@ with tab3:
             temp_c = st.number_input("Temperature (°C)", min_value=20.0, max_value=80.0, value=37.0)
         
         st.markdown("---")
-        st.subheader("Select Combinations to Analyze")
+        st.subheader("Select Pool and Index to Analyze")
         
         col1, col2 = st.columns(2)
         
         with col1:
-            forward_primers = [p for p in st.session_state.primers if p['Type'] == 'Forward']
-            reverse_primers = [p for p in st.session_state.primers if p['Type'] == 'Reverse']
+            # Pool selection
+            pool_names = [p['name'] for p in st.session_state.primer_pools]
+            selected_pool_name = st.selectbox("Select Primer Pool", pool_names)
+            selected_pool = next((p for p in st.session_state.primer_pools if p['name'] == selected_pool_name), None)
             
-            if not forward_primers:
-                st.warning("No forward primers available")
-                selected_fwd = None
-            else:
-                fwd_names = [p['Name'] for p in forward_primers]
-                selected_fwd_name = st.selectbox("Forward Primer", fwd_names)
-                selected_fwd = next(p for p in forward_primers if p['Name'] == selected_fwd_name)
-            
-            if not reverse_primers:
-                st.warning("No reverse primers available")
-                selected_rev = None
-            else:
-                rev_names = [p['Name'] for p in reverse_primers]
-                selected_rev_name = st.selectbox("Reverse Primer", rev_names)
-                selected_rev = next(p for p in reverse_primers if p['Name'] == selected_rev_name)
+            if selected_pool:
+                pool_id = selected_pool['id']
+                try:
+                    pool_primers = get_pool_primers(pool_id)
+                    forward_primers = [p for p in pool_primers if p['Type'] == 'Forward']
+                    reverse_primers = [p for p in pool_primers if p['Type'] == 'Reverse']
+                    
+                    st.info(f"**{selected_pool_name}** contains {len(forward_primers)} forward and {len(reverse_primers)} reverse primers")
+                    
+                    if not forward_primers:
+                        st.warning("⚠️ No forward primers in this pool")
+                    if not reverse_primers:
+                        st.warning("⚠️ No reverse primers in this pool")
+                except Exception as e:
+                    st.error(f"Failed to load pool primers: {str(e)}")
+                    pool_primers = []
+                    forward_primers = []
+                    reverse_primers = []
         
         with col2:
             num_barcodes_to_show = min(20, len(st.session_state.barcodes))
@@ -466,7 +609,7 @@ with tab3:
             selected_barcode = st.session_state.barcodes[barcode_idx]
         
         if st.button("🔬 Run Analysis", type="primary", use_container_width=True):
-            if selected_fwd and selected_rev:
+            if forward_primers and reverse_primers:
                 st.markdown("---")
                 st.subheader("Analysis Results")
                 
@@ -480,173 +623,133 @@ with tab3:
                     'temp_c': temp_c
                 }
                 
-                with st.spinner("Analyzing primer-index combination..."):
-                    fwd_result = analyze_primer_index_combination(
-                        selected_fwd['Sequence'],
-                        selected_barcode,
-                        analysis_params
-                    )
-                    
-                    rev_result = analyze_primer_index_combination(
-                        selected_rev['Sequence'],
-                        selected_barcode,
-                        analysis_params
-                    )
-                    
-                    heteroduplex = check_heteroduplex(
-                        selected_fwd['Sequence'] + selected_barcode,
-                        selected_rev['Sequence'],
-                        match_cutoff=analysis_params['match_cutoff'],
-                        mv_conc=analysis_params['mv_conc'],
-                        dv_conc=analysis_params['dv_conc'],
-                        dntp_conc=analysis_params['dntp_conc'],
-                        dna_conc=analysis_params['dna_conc'],
-                        temp_c=analysis_params['temp_c']
-                    )
+                st.info(f"Analyzing {len(forward_primers)} forward and {len(reverse_primers)} reverse primers with index {selected_barcode}")
                 
-                tab_fwd, tab_rev, tab_het = st.tabs(["Forward + Index", "Reverse + Index", "Heteroduplex (Fwd vs Rev)"])
+                # Analyze all primers with the selected index
+                fwd_results = []
+                rev_results = []
                 
-                with tab_fwd:
-                    st.markdown(f"**Composite Sequence:** `{fwd_result['composite_sequence']}`")
-                    st.markdown(f"**Quality Score:** {fwd_result['quality_score']:.1f}/100")
+                with st.spinner("Analyzing all primer-index combinations..."):
+                    for fwd_primer in forward_primers:
+                        result = analyze_primer_index_combination(
+                            fwd_primer['Sequence'],
+                            selected_barcode,
+                            analysis_params
+                        )
+                        result['primer_name'] = fwd_primer['Name']
+                        fwd_results.append(result)
                     
-                    col_a, col_b = st.columns(2)
-                    with col_a:
-                        st.markdown("**🔁 Repeat Nucleotides**")
-                        if fwd_result['has_repeat_nucleotides']:
-                            st.error("Found consecutive identical bases:")
-                            for repeat in fwd_result['repeat_nucleotides']:
-                                st.text(f"  • {repeat}")
-                        else:
-                            st.success("✅ No consecutive repeats")
-                        
-                        st.markdown("**🔄 Repeated Motifs**")
-                        if fwd_result['has_repeated_motifs']:
-                            st.error("Found repeating 2-bp motifs:")
-                            for motif in fwd_result['repeated_motifs']:
-                                st.text(f"  • {motif}")
-                        else:
-                            st.success("✅ No repeated motifs")
+                    for rev_primer in reverse_primers:
+                        result = analyze_primer_index_combination(
+                            rev_primer['Sequence'],
+                            selected_barcode,
+                            analysis_params
+                        )
+                        result['primer_name'] = rev_primer['Name']
+                        rev_results.append(result)
                     
-                    with col_b:
-                        st.markdown("**🔁 Hairpin Formation**")
-                        hairpin = fwd_result['hairpin']
-                        if hairpin['problematic']:
-                            st.error(f"⚠️ Problematic hairpin detected (ΔG = {hairpin['dg']:.0f} cal/mol)")
-                        elif hairpin['has_hairpin']:
-                            st.warning(f"Hairpin possible (ΔG = {hairpin['dg']:.0f} cal/mol)")
-                        else:
-                            st.success("✅ No significant hairpin")
-                        st.text(f"Tm: {hairpin['tm']:.2f}°C | ΔG: {hairpin['dg']:.0f} cal/mol")
-                        
-                        st.markdown("**🔗 Self-Dimerization**")
-                        homodimer = fwd_result['homodimer']
-                        if homodimer['problematic']:
-                            st.error(f"⚠️ Problematic homodimer (ΔG = {homodimer['dg']:.0f} cal/mol)")
-                        elif homodimer['has_homodimer']:
-                            st.warning(f"Homodimer possible (ΔG = {homodimer['dg']:.0f} cal/mol)")
-                        else:
-                            st.success("✅ No significant homodimer")
-                        st.text(f"Tm: {homodimer['tm']:.2f}°C | ΔG: {homodimer['dg']:.0f} cal/mol")
+                    # Analyze heteroduplex for all combinations
+                    heteroduplex_results = []
+                    for fwd_primer in forward_primers:
+                        for rev_primer in reverse_primers:
+                            heteroduplex = check_heteroduplex(
+                                fwd_primer['Sequence'] + selected_barcode,
+                                rev_primer['Sequence'],
+                                match_cutoff=analysis_params['match_cutoff'],
+                                mv_conc=analysis_params['mv_conc'],
+                                dv_conc=analysis_params['dv_conc'],
+                                dntp_conc=analysis_params['dntp_conc'],
+                                dna_conc=analysis_params['dna_conc'],
+                                temp_c=analysis_params['temp_c']
+                            )
+                            heteroduplex['fwd_name'] = fwd_primer['Name']
+                            heteroduplex['rev_name'] = rev_primer['Name']
+                            heteroduplex_results.append(heteroduplex)
                 
-                with tab_rev:
-                    st.markdown(f"**Composite Sequence:** `{rev_result['composite_sequence']}`")
-                    st.markdown(f"**Quality Score:** {rev_result['quality_score']:.1f}/100")
-                    
-                    col_a, col_b = st.columns(2)
-                    with col_a:
-                        st.markdown("**🔁 Repeat Nucleotides**")
-                        if rev_result['has_repeat_nucleotides']:
-                            st.error("Found consecutive identical bases:")
-                            for repeat in rev_result['repeat_nucleotides']:
-                                st.text(f"  • {repeat}")
-                        else:
-                            st.success("✅ No consecutive repeats")
-                        
-                        st.markdown("**🔄 Repeated Motifs**")
-                        if rev_result['has_repeated_motifs']:
-                            st.error("Found repeating 2-bp motifs:")
-                            for motif in rev_result['repeated_motifs']:
-                                st.text(f"  • {motif}")
-                        else:
-                            st.success("✅ No repeated motifs")
-                    
-                    with col_b:
-                        st.markdown("**🔁 Hairpin Formation**")
-                        hairpin = rev_result['hairpin']
-                        if hairpin['problematic']:
-                            st.error(f"⚠️ Problematic hairpin detected (ΔG = {hairpin['dg']:.0f} cal/mol)")
-                        elif hairpin['has_hairpin']:
-                            st.warning(f"Hairpin possible (ΔG = {hairpin['dg']:.0f} cal/mol)")
-                        else:
-                            st.success("✅ No significant hairpin")
-                        st.text(f"Tm: {hairpin['tm']:.2f}°C | ΔG: {hairpin['dg']:.0f} cal/mol")
-                        
-                        st.markdown("**🔗 Self-Dimerization**")
-                        homodimer = rev_result['homodimer']
-                        if homodimer['problematic']:
-                            st.error(f"⚠️ Problematic homodimer (ΔG = {homodimer['dg']:.0f} cal/mol)")
-                        elif homodimer['has_homodimer']:
-                            st.warning(f"Homodimer possible (ΔG = {homodimer['dg']:.0f} cal/mol)")
-                        else:
-                            st.success("✅ No significant homodimer")
-                        st.text(f"Tm: {homodimer['tm']:.2f}°C | ΔG: {homodimer['dg']:.0f} cal/mol")
+                # Create summary tables
+                st.markdown("### 📊 Forward Primers + Index Analysis")
+                fwd_summary = []
+                for result in fwd_results:
+                    fwd_summary.append({
+                        'Primer': result['primer_name'],
+                        'Quality': f"{result['quality_score']:.1f}",
+                        'Repeats': '❌' if result['has_repeat_nucleotides'] else '✅',
+                        'Motifs': '❌' if result['has_repeated_motifs'] else '✅',
+                        'Hairpin ΔG': f"{result['hairpin']['dg']:.0f}",
+                        'Hairpin Status': '❌' if result['hairpin']['problematic'] else ('⚠️' if result['hairpin']['has_hairpin'] else '✅'),
+                        'Dimer ΔG': f"{result['homodimer']['dg']:.0f}",
+                        'Dimer Status': '❌' if result['homodimer']['problematic'] else ('⚠️' if result['homodimer']['has_homodimer'] else '✅')
+                    })
+                df_fwd_summary = pd.DataFrame(fwd_summary)
+                st.dataframe(df_fwd_summary, use_container_width=True)
                 
-                with tab_het:
-                    st.markdown("**🔀 Heteroduplex Analysis (Forward vs Reverse)**")
-                    st.markdown(f"**Forward + Index:** `{fwd_result['composite_sequence']}`")
-                    st.markdown(f"**Reverse:** `{selected_rev['Sequence']}`")
-                    
-                    if heteroduplex['problematic']:
-                        st.error(f"⚠️ Problematic heteroduplex detected (ΔG = {heteroduplex['dg']:.0f} cal/mol)")
-                    elif heteroduplex['has_heteroduplex']:
-                        st.warning(f"Heteroduplex possible (ΔG = {heteroduplex['dg']:.0f} cal/mol)")
-                    else:
-                        st.success("✅ No significant heteroduplex")
-                    
-                    col_het1, col_het2 = st.columns(2)
-                    with col_het1:
-                        st.metric("Tm (°C)", f"{heteroduplex['tm']:.2f}")
-                        st.metric("ΔG (cal/mol)", f"{heteroduplex['dg']:.0f}")
-                    with col_het2:
-                        st.metric("ΔH (cal/mol)", f"{heteroduplex['dh']:.0f}")
-                        st.metric("ΔS (cal/K·mol)", f"{heteroduplex['ds']:.2f}")
+                st.markdown("### 📊 Reverse Primers + Index Analysis")
+                rev_summary = []
+                for result in rev_results:
+                    rev_summary.append({
+                        'Primer': result['primer_name'],
+                        'Quality': f"{result['quality_score']:.1f}",
+                        'Repeats': '❌' if result['has_repeat_nucleotides'] else '✅',
+                        'Motifs': '❌' if result['has_repeated_motifs'] else '✅',
+                        'Hairpin ΔG': f"{result['hairpin']['dg']:.0f}",
+                        'Hairpin Status': '❌' if result['hairpin']['problematic'] else ('⚠️' if result['hairpin']['has_hairpin'] else '✅'),
+                        'Dimer ΔG': f"{result['homodimer']['dg']:.0f}",
+                        'Dimer Status': '❌' if result['homodimer']['problematic'] else ('⚠️' if result['homodimer']['has_homodimer'] else '✅')
+                    })
+                df_rev_summary = pd.DataFrame(rev_summary)
+                st.dataframe(df_rev_summary, use_container_width=True)
                 
+                st.markdown("### 🔀 Heteroduplex Analysis (Forward vs Reverse Combinations)")
+                het_summary = []
+                for result in heteroduplex_results:
+                    het_summary.append({
+                        'Forward': result['fwd_name'],
+                        'Reverse': result['rev_name'],
+                        'ΔG (cal/mol)': f"{result['dg']:.0f}",
+                        'Tm (°C)': f"{result['tm']:.2f}",
+                        'Status': '❌' if result['problematic'] else ('⚠️' if result['has_heteroduplex'] else '✅')
+                    })
+                df_het_summary = pd.DataFrame(het_summary)
+                st.dataframe(df_het_summary, use_container_width=True)
+                
+                # Export buttons
                 st.markdown("---")
-                st.subheader("Export Results")
+                st.markdown("### 📥 Export Results")
                 
-                results_data = {
-                    'Analysis Type': ['Forward+Index Repeats', 'Forward+Index Motifs', 'Forward+Index Hairpin', 
-                                     'Forward+Index Homodimer', 'Reverse+Index Repeats', 'Reverse+Index Motifs',
-                                     'Reverse+Index Hairpin', 'Reverse+Index Homodimer', 'Heteroduplex'],
-                    'Status': [
-                        'Fail' if fwd_result['has_repeat_nucleotides'] else 'Pass',
-                        'Fail' if fwd_result['has_repeated_motifs'] else 'Pass',
-                        'Fail' if fwd_result['hairpin']['problematic'] else 'Pass',
-                        'Fail' if fwd_result['homodimer']['problematic'] else 'Pass',
-                        'Fail' if rev_result['has_repeat_nucleotides'] else 'Pass',
-                        'Fail' if rev_result['has_repeated_motifs'] else 'Pass',
-                        'Fail' if rev_result['hairpin']['problematic'] else 'Pass',
-                        'Fail' if rev_result['homodimer']['problematic'] else 'Pass',
-                        'Fail' if heteroduplex['problematic'] else 'Pass'
-                    ],
-                    'ΔG (cal/mol)': [
-                        'N/A', 'N/A', f"{fwd_result['hairpin']['dg']:.0f}", f"{fwd_result['homodimer']['dg']:.0f}",
-                        'N/A', 'N/A', f"{rev_result['hairpin']['dg']:.0f}", f"{rev_result['homodimer']['dg']:.0f}",
-                        f"{heteroduplex['dg']:.0f}"
-                    ]
-                }
+                export_col1, export_col2, export_col3 = st.columns(3)
                 
-                results_df = pd.DataFrame(results_data)
+                with export_col1:
+                    csv_fwd = StringIO()
+                    df_fwd_summary.to_csv(csv_fwd, index=False)
+                    st.download_button(
+                        label="Download Forward Results",
+                        data=csv_fwd.getvalue(),
+                        file_name=f"forward_analysis_{selected_pool_name}_{selected_barcode}.csv",
+                        mime="text/csv",
+                        use_container_width=True
+                    )
                 
-                csv_buffer = StringIO()
-                results_df.to_csv(csv_buffer, index=False)
-                st.download_button(
-                    label="📥 Download Analysis Results (CSV)",
-                    data=csv_buffer.getvalue(),
-                    file_name="analysis_results.csv",
-                    mime="text/csv"
-                )
+                with export_col2:
+                    csv_rev = StringIO()
+                    df_rev_summary.to_csv(csv_rev, index=False)
+                    st.download_button(
+                        label="Download Reverse Results",
+                        data=csv_rev.getvalue(),
+                        file_name=f"reverse_analysis_{selected_pool_name}_{selected_barcode}.csv",
+                        mime="text/csv",
+                        use_container_width=True
+                    )
+                
+                with export_col3:
+                    csv_het = StringIO()
+                    df_het_summary.to_csv(csv_het, index=False)
+                    st.download_button(
+                        label="Download Heteroduplex Results",
+                        data=csv_het.getvalue(),
+                        file_name=f"heteroduplex_analysis_{selected_pool_name}_{selected_barcode}.csv",
+                        mime="text/csv",
+                        use_container_width=True
+                    )
 
 
 st.sidebar.markdown("---")
