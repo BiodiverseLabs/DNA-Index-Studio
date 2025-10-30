@@ -736,10 +736,184 @@ with tab4:
                     # Display results if available
                     if st.session_state.analysis_results and st.session_state.analysis_results['pool_name'] == selected_pool_name:
                         st.markdown("---")
-                        st.subheader("📊 Detailed Primer-Index Combinations (Ranked by Index Score)")
                         
                         results = st.session_state.analysis_results['results']
+                        forward_primers = st.session_state.analysis_results['forward_primers']
+                        reverse_primers = st.session_state.analysis_results['reverse_primers']
                         all_indexes = [r['index'] for r in results]
+                        
+                        # Primer Recommendations Section
+                        st.header("🎯 Primer Recommendations: Optimized Index Sets")
+                        st.markdown("Select top 20 indexes for Forward primers and next 20 for Reverse primers, then test cross-compatibility.")
+                        
+                        rec_col1, rec_col2 = st.columns(2)
+                        with rec_col1:
+                            num_forward = st.number_input("Number of Forward Indexes", min_value=1, max_value=min(50, len(results)), value=min(20, len(results)), key="num_fwd")
+                        with rec_col2:
+                            num_reverse = st.number_input("Number of Reverse Indexes", min_value=1, max_value=min(50, len(results)), value=min(20, len(results)), key="num_rev")
+                        
+                        num_alternates = st.number_input("Number of Alternates to Test", min_value=0, max_value=min(20, max(0, len(results) - num_forward - num_reverse)), value=min(10, max(0, len(results) - num_forward - num_reverse)), key="num_alt")
+                        
+                        if st.button("🔬 Generate Recommendations", type="primary", use_container_width=True):
+                            with st.spinner("Analyzing core sets and testing compatibility..."):
+                                try:
+                                    # Build core sets
+                                    from analysis_utils import build_core_index_sets, evaluate_core_set_compatibility, evaluate_alternate_replacements
+                                    
+                                    core_sets = build_core_index_sets(results, num_forward, num_reverse)
+                                    
+                                    # Evaluate compatibility
+                                    compatibility = evaluate_core_set_compatibility(
+                                        core_sets,
+                                        [{'sequence': p['Sequence']} for p in forward_primers],
+                                        [{'sequence': p['Sequence']} for p in reverse_primers]
+                                    )
+                                    
+                                    # Evaluate alternates
+                                    recommendations = evaluate_alternate_replacements(
+                                        core_sets,
+                                        [{'sequence': p['Sequence']} for p in forward_primers],
+                                        [{'sequence': p['Sequence']} for p in reverse_primers],
+                                        num_alternates
+                                    ) if num_alternates > 0 else []
+                                    
+                                    # Store in session state
+                                    st.session_state.recommendations = {
+                                        'core_sets': core_sets,
+                                        'compatibility': compatibility,
+                                        'recommendations': recommendations
+                                    }
+                                    
+                                    st.success("✅ Recommendations generated!")
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(f"Error generating recommendations: {str(e)}")
+                        
+                        # Display recommendations if available
+                        if 'recommendations' in st.session_state and st.session_state.recommendations:
+                            rec_data = st.session_state.recommendations
+                            core_sets = rec_data['core_sets']
+                            compatibility = rec_data['compatibility']
+                            recommendations = rec_data['recommendations']
+                            
+                            st.markdown("---")
+                            st.subheader("📋 Core Index Sets")
+                            
+                            # Display forward indexes
+                            st.markdown("##### Forward Indexes (Top Scoring)")
+                            fwd_roster = []
+                            for idx_data in core_sets['forward_indexes']:
+                                fwd_roster.append({
+                                    'Index': idx_data['index'],
+                                    'Overall Score': f"{idx_data['score_data']['overall_score']:.1f}",
+                                    'Quality': f"{idx_data['score_data']['primer_quality_score']:.1f}",
+                                    'Patterns': f"{idx_data['score_data']['pattern_score']:.1f}",
+                                    'GC': f"{idx_data['score_data']['gc_score']:.1f}",
+                                    'Tm': f"{idx_data['score_data']['tm_score']:.1f}",
+                                    'Structures': f"{idx_data['score_data']['structure_score']:.1f}"
+                                })
+                            df_fwd_roster = pd.DataFrame(fwd_roster)
+                            st.dataframe(df_fwd_roster, use_container_width=True, height=300)
+                            
+                            # Display reverse indexes
+                            st.markdown("##### Reverse Indexes (Next Best Scoring)")
+                            rev_roster = []
+                            for idx_data in core_sets['reverse_indexes']:
+                                rev_roster.append({
+                                    'Index': idx_data['index'],
+                                    'Overall Score': f"{idx_data['score_data']['overall_score']:.1f}",
+                                    'Quality': f"{idx_data['score_data']['primer_quality_score']:.1f}",
+                                    'Patterns': f"{idx_data['score_data']['pattern_score']:.1f}",
+                                    'GC': f"{idx_data['score_data']['gc_score']:.1f}",
+                                    'Tm': f"{idx_data['score_data']['tm_score']:.1f}",
+                                    'Structures': f"{idx_data['score_data']['structure_score']:.1f}"
+                                })
+                            df_rev_roster = pd.DataFrame(rev_roster)
+                            st.dataframe(df_rev_roster, use_container_width=True, height=300)
+                            
+                            st.markdown("---")
+                            st.subheader("🔗 Cross-Compatibility Analysis")
+                            
+                            # Compatibility metrics
+                            comp_col1, comp_col2, comp_col3 = st.columns(3)
+                            with comp_col1:
+                                st.metric(
+                                    "Forward-Forward Interactions",
+                                    f"{len(compatibility['ff_interactions'])} tested",
+                                    f"{len(compatibility['ff_problematic'])} problematic",
+                                    delta_color="inverse"
+                                )
+                                st.metric("F-F Problem Rate", f"{compatibility['ff_problematic_rate']*100:.1f}%")
+                            
+                            with comp_col2:
+                                st.metric(
+                                    "Reverse-Reverse Interactions",
+                                    f"{len(compatibility['rr_interactions'])} tested",
+                                    f"{len(compatibility['rr_problematic'])} problematic",
+                                    delta_color="inverse"
+                                )
+                                st.metric("R-R Problem Rate", f"{compatibility['rr_problematic_rate']*100:.1f}%")
+                            
+                            with comp_col3:
+                                st.metric(
+                                    "Forward-Reverse Interactions",
+                                    f"{len(compatibility['fr_interactions'])} tested",
+                                    f"{len(compatibility['fr_problematic'])} problematic",
+                                    delta_color="inverse"
+                                )
+                                st.metric("F-R Problem Rate", f"{compatibility['fr_problematic_rate']*100:.1f}%")
+                            
+                            st.metric(
+                                "Total Interactions Tested",
+                                f"{compatibility['total_interactions']}",
+                                f"{compatibility['total_problematic']} problematic ({compatibility['total_problematic']/compatibility['total_interactions']*100:.1f}%)",
+                                delta_color="inverse"
+                            )
+                            
+                            # Show problematic interactions if any
+                            if compatibility['total_problematic'] > 0:
+                                with st.expander(f"⚠️ View {compatibility['total_problematic']} Problematic Interactions"):
+                                    if compatibility['ff_problematic']:
+                                        st.markdown("**Forward-Forward Problematic:**")
+                                        for inter in compatibility['ff_problematic'][:10]:  # Show first 10
+                                            st.markdown(f"- {inter['index1']} × {inter['index2']}: ΔG = {inter['dg']:.0f} cal/mol")
+                                    
+                                    if compatibility['rr_problematic']:
+                                        st.markdown("**Reverse-Reverse Problematic:**")
+                                        for inter in compatibility['rr_problematic'][:10]:
+                                            st.markdown(f"- {inter['index1']} × {inter['index2']}: ΔG = {inter['dg']:.0f} cal/mol")
+                                    
+                                    if compatibility['fr_problematic']:
+                                        st.markdown("**Forward-Reverse Problematic:**")
+                                        for inter in compatibility['fr_problematic'][:10]:
+                                            st.markdown(f"- F:{inter['fwd_index']} × R:{inter['rev_index']}: ΔG = {inter['dg']:.0f} cal/mol")
+                            
+                            # Replacement recommendations
+                            if recommendations:
+                                st.markdown("---")
+                                st.subheader("💡 Replacement Recommendations")
+                                st.markdown(f"Found {len(recommendations)} potential improvements from alternate indexes:")
+                                
+                                rec_table = []
+                                for rec in recommendations[:10]:  # Show top 10
+                                    rec_table.append({
+                                        'Alternate Index': rec['alternate_index'],
+                                        'Alt Score': f"{rec['alternate_score']:.1f}",
+                                        'Replace Index': rec['replace_index'],
+                                        'Current Score': f"{rec['replace_score']:.1f}",
+                                        'Cohort': rec['cohort'].capitalize(),
+                                        'Improvement': f"+{rec['score_improvement']:.1f}",
+                                        'Justification': rec['justification']
+                                    })
+                                df_recs = pd.DataFrame(rec_table)
+                                st.dataframe(df_recs, use_container_width=True)
+                                
+                                st.info("💡 **Tip**: Consider testing these alternates to see if they reduce problematic interactions in the core set.")
+                            else:
+                                st.success("✅ No replacement recommendations - your core set is optimal from the tested alternates!")
+                        
+                        st.markdown("---")
+                        st.subheader("📊 Detailed Primer-Index Combinations (Ranked by Index Score)")
                         
                         # Create detailed table with individual primer-index rows
                         detailed_data = []

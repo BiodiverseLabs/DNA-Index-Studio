@@ -1,0 +1,102 @@
+Tm consistency — 22%
+
+What: Keep all primers in a tight melting-temperature band so cycles fit everyone.
+How to compute:
+
+Compute nearest-neighbor Tm (salt/oligo-conc adjusted) for each primer (or full primer+index if index participates in priming).
+
+Let μ be the target Tm (e.g., 60 °C); compute per-primer deviation |Tmᵢ−μ| and pool SD.
+Scoring (0–1):
+
+Per primer: sᵢ = max(0, 1 − |Tmᵢ−μ| / 2.0) (full score within ±2 °C, linearly down to 0 at ±2 °C).
+
+Pool: average the sᵢ and multiply by an SD bonus: bonus = max(0, 1 − SD/1.5); final = mean(sᵢ) × bonus.
+Flags: Any primer >±3 °C from μ → heavy penalty (cap sᵢ at 0.2).
+
+3′ end stability — 20%
+
+What: Avoid overly stable 3′ termini that drive mispriming/dimers.
+How to compute:
+
+For the last 5–6 nt, calculate nearest-neighbor ΔG°₍37₎ (kcal/mol).
+Scoring:
+
+Target a “moderate” stability window: −1 to −3.5 kcal/mol.
+
+s = 1 if ΔG in [−3.5, −1.0];
+
+If more stable than −4.0 → s = max(0, 1 − (|ΔG| − 3.5)/1.5);
+
+If too loose (> −1.0) → s = max(0, 1 − (−1.0 − ΔG)/1.0).
+Flags: 3′ runs like GGG/CCCC or any 3′-end homology to common adapters.
+
+Cross-pool dimers (heterodimers) — 20%
+
+What: Worst-case primer–primer interactions across the pool; main failure in high plex.
+How to compute:
+
+For every pair (i, j), estimate 3′-anchored heterodimer ΔG°₍37₎ using a dimer-finding routine (consider at least last 8–10 nt). Keep min (most negative) per primer and the global worst.
+Scoring:
+
+Per primer: sᵢ = clamp01( (ΔGᵢ + 9) / 4 ) where ΔGᵢ is the most negative heterodimer (kcal/mol).
+
+Full score near −5 (weak), 0 near −9 (strong).
+
+Pool score = min(mean(sᵢ), s_global) where s_global uses the single global worst pair.
+Flags: Any pair < −9 kcal/mol → design review (raise anneal temp or redesign one primer).
+
+Secondary structures (hairpins + G-quadruplexes) — 12%
+
+What: Intramolecular traps that sequester primers.
+How to compute:
+
+Hairpins: strongest hairpin ΔG° and loop size.
+
+G-quadruplex: presence of canonical motif (G≥3 N₁₋₇ G≥3 N₁₋₇ G≥3 N₁₋₇ G≥3).
+Scoring:
+
+Hairpin: s_h = 1 if ΔG ≥ −2 or loop ≥5; else s_h = max(0, 1 − (2 − |ΔG|)/2).
+
+Quad: s_q = 0.7 if a potential quad is present, else 1.0.
+
+Per primer sᵢ = s_h × s_q; pool = mean(sᵢ).
+Flags: Hairpin with stem ≥5 bp and ΔG < −3 at ≤60 °C → redesign.
+
+GC content balance — 10%
+
+What: Uniform GC supports even amplification and predictable Tm.
+How to compute:
+
+Primer GC% (or primer+index if you co-opt the index for priming).
+Scoring:
+
+Per primer: sᵢ = 1 − abs(GCᵢ − 0.50)/0.20 (full score at 50%; linear down to 0 at 30% or 70%).
+
+Pool = mean(sᵢ) × bonus_pool, where bonus_pool = max(0, 1 − SD(GC)/0.10).
+Flags: Any primer <30% or >70% → redesign or adjust length.
+
+Pattern penalties (palindromes/repeats/motifs) — 8%
+
+What: Sequences that foster mispriming/slippage or junction issues.
+Check list:
+
+Palindromes ≥6 nt (anywhere; extra penalty if spanning the index–primer junction).
+
+Tandem repeats (e.g., (AT)₄ or tri-nuc repeats ≥3).
+
+Runs ≥4 (you already filtered homopolymers >1 in indices; still check primer body).
+
+Self-complementarity at the junction (3′ of primer vs 5′ of index).
+Scoring:
+
+Start at 1.0, subtract: 0.2 for each palindrome (cap 0.4), 0.2 for each tandem repeat beyond threshold (cap 0.4), 0.1 for a problematic junction complementarity.
+Flags: Palindrome crossing 3′ end → treat as secondary-structure fail.
+
+Base primer quality (catch-all) — 8%
+
+What: Length, basic specificity, off-target screening.
+How to compute:
+
+Length target (e.g., 20–26 nt): full points in range, taper outside.
+
+In-silico specificity screen (e.g., in-silico PCR/BLAST vs intended locus): reward unique hits, penalize multiple strong off-targets
