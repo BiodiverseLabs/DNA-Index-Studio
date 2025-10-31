@@ -616,15 +616,14 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
     If ANY threshold is breached, the index-pool combination is rejected.
     
     Rejection Criteria (catastrophic issues only):
-    - Cross-pool dimer ΔG < -8 kcal/mol
-    - Forward primer Tm range > 8°C (extreme internal inconsistency)
-    - Reverse primer Tm range > 8°C (extreme internal inconsistency)
-    - 3' end ΔG < -4 kcal/mol (too stable)
-    - Hairpin ΔG < -2 kcal/mol
-    - GC content < 30% or > 70%
+    - Cross-pool dimer ΔG < -8 kcal/mol (severe interaction)
+    - 3' end ΔG < -4 kcal/mol (too stable, causes mispriming)
+    - Hairpin ΔG < -2 kcal/mol (strong secondary structure)
+    - GC content < 30% or > 70% (extreme composition)
     
-    Note: Overall Tm range is NOT a hard rejection criterion because different primers
-    have different sequences and naturally different Tms. It's already penalized in soft scoring.
+    Note: Tm consistency is NOT a hard rejection criterion. Different primers naturally
+    have different sequences and Tms when concatenated with indexes. Tm variation is
+    already appropriately penalized in the soft scoring system (10% weight).
     
     Returns:
         Dictionary with 'rejected' (bool) and 'rejection_reasons' (list of strings)
@@ -642,27 +641,9 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
             rejection_reasons.append(f"Cross-pool dimer too strong: {dg_kcal:.1f} kcal/mol")
             break  # Only report first violation
     
-    # Check 2: Tm consistency within primer groups
-    # Note: We check within-group consistency, not overall range, because different
-    # primers have different sequences and naturally different Tms. What matters is
-    # that primers within the same group (all forward or all reverse) are consistent.
-    # Overall Tm range is already penalized by soft scoring, not a hard rejection criterion.
-    if fwd_results and rev_results:
-        fwd_tms = [r.get('melting_temp', 0) for r in fwd_results if r.get('melting_temp', 0) > 0]
-        rev_tms = [r.get('melting_temp', 0) for r in rev_results if r.get('melting_temp', 0) > 0]
-        
-        # Check if forward primers have extreme internal variation (> 8°C)
-        if len(fwd_tms) > 1:
-            fwd_range = max(fwd_tms) - min(fwd_tms)
-            if fwd_range > 8.0:
-                rejection_reasons.append(f"Forward primer Tm range too large: {fwd_range:.1f}°C")
-        
-        # Check if reverse primers have extreme internal variation (> 8°C)
-        if len(rev_tms) > 1:
-            rev_range = max(rev_tms) - min(rev_tms)
-            if rev_range > 8.0:
-                rejection_reasons.append(f"Reverse primer Tm range too large: {rev_range:.1f}°C")
-    
+    # Check 2: REMOVED - Tm consistency is handled by soft scoring, not hard rejection
+    # Tm variation is already penalized in the scoring system (10% weight).
+    # Different primers naturally have different Tms, and this shouldn't be a hard fail.
     # Check 3: 3' end stability
     for r in all_results:
         three_prime = r.get('three_prime_stability', {})
