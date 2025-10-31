@@ -617,7 +617,9 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
     
     Rejection Criteria:
     - Cross-pool dimer ΔG < -8 kcal/mol
-    - Tm deviation > ±3°C from pool mean
+    - Tm range > 10°C (overall spread across all primers)
+    - Forward primer Tm range > 5°C (internal consistency)
+    - Reverse primer Tm range > 5°C (internal consistency)
     - 3' end ΔG < -4 kcal/mol (too stable)
     - Hairpin ΔG < -2 kcal/mol
     - GC content < 30% or > 70%
@@ -638,15 +640,31 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
             rejection_reasons.append(f"Cross-pool dimer too strong: {dg_kcal:.1f} kcal/mol")
             break  # Only report first violation
     
-    # Check 2: Tm deviation from mean
+    # Check 2: Tm range (max - min) across pool
+    # Note: We check RANGE not deviation from mean, because forward and reverse
+    # primers have different sequences and naturally different Tms
     valid_tms = [r.get('melting_temp', 0) for r in all_results if r.get('melting_temp', 0) > 0]
     if len(valid_tms) > 1:
-        mean_tm = sum(valid_tms) / len(valid_tms)
-        for tm in valid_tms:
-            deviation = abs(tm - mean_tm)
-            if deviation > 3.0:
-                rejection_reasons.append(f"Tm deviation too large: {deviation:.1f}°C from mean")
-                break
+        tm_range = max(valid_tms) - min(valid_tms)
+        # Reject if range exceeds 10°C (very large spread indicates problematic pool)
+        if tm_range > 10.0:
+            rejection_reasons.append(f"Tm range too large: {tm_range:.1f}°C spread (max-min)")
+            
+        # Additionally check F/R pair consistency if we have both types
+        if fwd_results and rev_results:
+            fwd_tms = [r.get('melting_temp', 0) for r in fwd_results if r.get('melting_temp', 0) > 0]
+            rev_tms = [r.get('melting_temp', 0) for r in rev_results if r.get('melting_temp', 0) > 0]
+            if fwd_tms and rev_tms:
+                # Check if forward primers have too much internal variation
+                if len(fwd_tms) > 1:
+                    fwd_range = max(fwd_tms) - min(fwd_tms)
+                    if fwd_range > 5.0:
+                        rejection_reasons.append(f"Forward primer Tm range too large: {fwd_range:.1f}°C")
+                # Check if reverse primers have too much internal variation
+                if len(rev_tms) > 1:
+                    rev_range = max(rev_tms) - min(rev_tms)
+                    if rev_range > 5.0:
+                        rejection_reasons.append(f"Reverse primer Tm range too large: {rev_range:.1f}°C")
     
     # Check 3: 3' end stability
     for r in all_results:
