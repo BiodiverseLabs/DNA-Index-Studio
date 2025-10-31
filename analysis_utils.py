@@ -611,7 +611,7 @@ def calculate_min_edit_distance(index: str, all_indexes: List[str]) -> int:
 
 def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict], 
                                    heteroduplex_results: List[Dict],
-                                   cross_dimer_threshold: float = -8.0,
+                                   cross_dimer_threshold: float = -9.0,
                                    hairpin_threshold: float = -2.0,
                                    three_prime_threshold: float = -4.0,
                                    gc_min: int = 30,
@@ -621,7 +621,7 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
     If ANY threshold is breached, the index-pool combination is rejected.
     
     Rejection Criteria (catastrophic issues only):
-    - Cross-pool dimer ΔG < cross_dimer_threshold (default: -8 kcal/mol)
+    - Cross-pool dimer ΔG < cross_dimer_threshold (default: -9 kcal/mol, 3'-anchored)
     - 3' end ΔG < three_prime_threshold (default: -4 kcal/mol, too stable causes mispriming)
     - Hairpin ΔG < hairpin_threshold (default: -2 kcal/mol, strong secondary structure)
     - GC content < gc_min or > gc_max (default: 30-70%, extreme composition)
@@ -684,7 +684,7 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
 def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict], 
                                 heteroduplex_results: List[Dict], 
                                 cross_dimer_results: Optional[List[Dict]] = None,
-                                cross_dimer_threshold: float = -8.0,
+                                cross_dimer_threshold: float = -9.0,
                                 hairpin_threshold: float = -2.0,
                                 three_prime_threshold: float = -4.0,
                                 gc_min: int = 30,

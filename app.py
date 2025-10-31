@@ -148,7 +148,7 @@ def analyze_index_worker(args):
     score_data = calculate_index_pool_score(
         fwd_results, rev_results, heteroduplex_results,
         cross_dimer_results=None,
-        cross_dimer_threshold=analysis_params.get('cross_dimer_threshold', -8.0),
+        cross_dimer_threshold=analysis_params.get('cross_dimer_threshold', -9.0),
         hairpin_threshold=analysis_params.get('hairpin_threshold', -2.0),
         three_prime_threshold=analysis_params.get('three_prime_threshold', -4.0),
         gc_min=analysis_params.get('gc_min', 30),
@@ -981,8 +981,8 @@ with tab4:
         reject_col1, reject_col2 = st.columns(2)
         with reject_col1:
             cross_dimer_threshold = st.number_input("Cross-Pool Dimer Threshold (kcal/mol)", 
-                                                     min_value=-15.0, max_value=-5.0, value=-8.0, step=0.5,
-                                                     help="Reject if any cross-pool dimer ΔG < this value")
+                                                     min_value=-15.0, max_value=-5.0, value=-9.0, step=0.5,
+                                                     help="Reject if any 3'-anchored cross-pool dimer ΔG < this value. Recommended: ≤-9.0 hard reject, -7.0 to -9.0 warning, >-7.0 acceptable")
             hairpin_threshold = st.number_input("Hairpin Threshold (kcal/mol)", 
                                                  min_value=-5.0, max_value=0.0, value=-2.0, step=0.5,
                                                  help="Reject if any hairpin ΔG < this value")
