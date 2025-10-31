@@ -1037,6 +1037,9 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
     # Hairpin penalty: hard rejects = 100 points, warnings = 50 points
     hairpin_penalty = ((hairpin_hard_reject_count * 100) + (hairpin_warning_count * 50)) / total_primers
     
+    # Count problematic hairpins for reporting
+    problematic_hairpins = sum(1 for r in all_results if r.get('hairpin', {}).get('problematic', False))
+    
     # G-quadruplex penalty (unchanged)
     problematic_quads = sum(1 for r in all_results if r.get('g_quadruplex', {}).get('problematic', False))
     quad_penalty = (problematic_quads / total_primers) * 40  # 40% for quads
@@ -1493,7 +1496,7 @@ def analyze_pool_qc(primers: List[Dict], target_tm: float = 60.0) -> Dict:
     }
 
 
-def score_tm_consistency(primer_results: List[Dict], all_tms: List[float], target_tm: float = None) -> tuple:
+def score_tm_consistency(primer_results: List[Dict], all_tms: List[float], target_tm: Optional[float] = None) -> tuple:
     """Score Tm consistency (22% weight). If target_tm is None, uses pool mean."""
     import statistics
     
