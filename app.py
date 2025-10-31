@@ -145,7 +145,15 @@ def analyze_index_worker(args):
             heteroduplex_results.append(heteroduplex)
     
     # Calculate aggregate score for this index-pool combination
-    score_data = calculate_index_pool_score(fwd_results, rev_results, heteroduplex_results)
+    score_data = calculate_index_pool_score(
+        fwd_results, rev_results, heteroduplex_results,
+        cross_dimer_results=None,
+        cross_dimer_threshold=analysis_params.get('cross_dimer_threshold', -8.0),
+        hairpin_threshold=analysis_params.get('hairpin_threshold', -2.0),
+        three_prime_threshold=analysis_params.get('three_prime_threshold', -4.0),
+        gc_min=analysis_params.get('gc_min', 30),
+        gc_max=analysis_params.get('gc_max', 70)
+    )
     
     return {
         'index': barcode,
@@ -967,6 +975,27 @@ with tab4:
             temp_c = st.number_input("Temperature (°C)", min_value=20.0, max_value=80.0, value=37.0)
         
         st.markdown("---")
+        st.subheader("Hard Rejection Thresholds")
+        st.markdown("Configure catastrophic quality thresholds. Indexes violating ANY threshold are REJECTED (score=0) and ranked last.")
+        
+        reject_col1, reject_col2 = st.columns(2)
+        with reject_col1:
+            cross_dimer_threshold = st.number_input("Cross-Pool Dimer Threshold (kcal/mol)", 
+                                                     min_value=-15.0, max_value=-5.0, value=-8.0, step=0.5,
+                                                     help="Reject if any cross-pool dimer ΔG < this value")
+            hairpin_threshold = st.number_input("Hairpin Threshold (kcal/mol)", 
+                                                 min_value=-5.0, max_value=0.0, value=-2.0, step=0.5,
+                                                 help="Reject if any hairpin ΔG < this value")
+        with reject_col2:
+            three_prime_threshold = st.number_input("3' End Stability Threshold (kcal/mol)", 
+                                                      min_value=-8.0, max_value=-2.0, value=-4.0, step=0.5,
+                                                      help="Reject if 3' end ΔG < this value (too stable causes mispriming)")
+            gc_min = st.number_input("GC% Minimum", min_value=20, max_value=40, value=30, step=5,
+                                     help="Reject if GC% < this value")
+            gc_max = st.number_input("GC% Maximum", min_value=60, max_value=80, value=70, step=5,
+                                     help="Reject if GC% > this value")
+        
+        st.markdown("---")
         st.subheader("Core Index Set Selection")
         st.markdown("Choose how many top-scoring indexes to designate for forward and reverse primer cohorts.")
         
@@ -1019,7 +1048,13 @@ with tab4:
                                 'dv_conc': 0.0,
                                 'dntp_conc': 0.8,
                                 'dna_conc': 50.0,
-                                'temp_c': temp_c
+                                'temp_c': temp_c,
+                                # Hard rejection thresholds
+                                'cross_dimer_threshold': cross_dimer_threshold,
+                                'hairpin_threshold': hairpin_threshold,
+                                'three_prime_threshold': three_prime_threshold,
+                                'gc_min': gc_min,
+                                'gc_max': gc_max
                             }
                             
                             progress_bar = st.progress(0)

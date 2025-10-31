@@ -610,16 +610,21 @@ def calculate_min_edit_distance(index: str, all_indexes: List[str]) -> int:
 
 
 def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict], 
-                                   heteroduplex_results: List[Dict]) -> Dict:
+                                   heteroduplex_results: List[Dict],
+                                   cross_dimer_threshold: float = -8.0,
+                                   hairpin_threshold: float = -2.0,
+                                   three_prime_threshold: float = -4.0,
+                                   gc_min: int = 30,
+                                   gc_max: int = 70) -> Dict:
     """
     Apply hard rejection filters based on critical thresholds.
     If ANY threshold is breached, the index-pool combination is rejected.
     
     Rejection Criteria (catastrophic issues only):
-    - Cross-pool dimer ΔG < -8 kcal/mol (severe interaction)
-    - 3' end ΔG < -4 kcal/mol (too stable, causes mispriming)
-    - Hairpin ΔG < -2 kcal/mol (strong secondary structure)
-    - GC content < 30% or > 70% (extreme composition)
+    - Cross-pool dimer ΔG < cross_dimer_threshold (default: -8 kcal/mol)
+    - 3' end ΔG < three_prime_threshold (default: -4 kcal/mol, too stable causes mispriming)
+    - Hairpin ΔG < hairpin_threshold (default: -2 kcal/mol, strong secondary structure)
+    - GC content < gc_min or > gc_max (default: 30-70%, extreme composition)
     
     Note: Tm consistency is NOT a hard rejection criterion. Different primers naturally
     have different sequences and Tms when concatenated with indexes. Tm variation is
@@ -637,8 +642,8 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
     # Check 1: Cross-pool dimer interactions
     for het in heteroduplex_results:
         dg_kcal = het.get('dg', 0) / 1000.0
-        if dg_kcal < -8.0:
-            rejection_reasons.append(f"Cross-pool dimer too strong: {dg_kcal:.1f} kcal/mol")
+        if dg_kcal < cross_dimer_threshold:
+            rejection_reasons.append(f"Cross-pool dimer too strong: {dg_kcal:.1f} kcal/mol (threshold: {cross_dimer_threshold})")
             break  # Only report first violation
     
     # Check 2: REMOVED - Tm consistency is handled by soft scoring, not hard rejection
@@ -649,25 +654,25 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
         three_prime = r.get('three_prime_stability', {})
         if not three_prime.get('degenerate', False):  # Only check non-degenerate
             end_dg_kcal = three_prime.get('end_dg', 0) / 1000.0
-            if end_dg_kcal < -4.0:
+            if end_dg_kcal < three_prime_threshold:
                 primer_name = r.get('primer_name', 'Unknown')
-                rejection_reasons.append(f"3' end too stable ({primer_name}): {end_dg_kcal:.1f} kcal/mol")
+                rejection_reasons.append(f"3' end too stable ({primer_name}): {end_dg_kcal:.1f} kcal/mol (threshold: {three_prime_threshold})")
                 break
     
     # Check 4: Hairpin stability
     for r in all_results:
         hairpin_dg_kcal = r.get('hairpin', {}).get('dg', 0) / 1000.0
-        if hairpin_dg_kcal < -2.0:
+        if hairpin_dg_kcal < hairpin_threshold:
             primer_name = r.get('primer_name', 'Unknown')
-            rejection_reasons.append(f"Hairpin too stable ({primer_name}): {hairpin_dg_kcal:.1f} kcal/mol")
+            rejection_reasons.append(f"Hairpin too stable ({primer_name}): {hairpin_dg_kcal:.1f} kcal/mol (threshold: {hairpin_threshold})")
             break
     
     # Check 5: GC content extremes
     for r in all_results:
         gc_percent = r.get('gc_analysis', {}).get('overall_gc', 50)
-        if gc_percent < 30 or gc_percent > 70:
+        if gc_percent < gc_min or gc_percent > gc_max:
             primer_name = r.get('primer_name', 'Unknown')
-            rejection_reasons.append(f"Extreme GC content ({primer_name}): {gc_percent:.1f}%")
+            rejection_reasons.append(f"Extreme GC content ({primer_name}): {gc_percent:.1f}% (range: {gc_min}-{gc_max}%)")
             break
     
     return {
@@ -678,7 +683,12 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
 
 def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict], 
                                 heteroduplex_results: List[Dict], 
-                                cross_dimer_results: Optional[List[Dict]] = None) -> Dict:
+                                cross_dimer_results: Optional[List[Dict]] = None,
+                                cross_dimer_threshold: float = -8.0,
+                                hairpin_threshold: float = -2.0,
+                                three_prime_threshold: float = -4.0,
+                                gc_min: int = 30,
+                                gc_max: int = 70) -> Dict:
     """
     Calculate comprehensive aggregate score for an index-pool combination.
     
@@ -696,6 +706,11 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
         rev_results: List of reverse primer analysis results
         heteroduplex_results: List of heteroduplex analysis results (F-R pairs)
         cross_dimer_results: Optional list of all-vs-all primer dimer results
+        cross_dimer_threshold: Hard rejection threshold for cross-pool dimers (kcal/mol)
+        hairpin_threshold: Hard rejection threshold for hairpins (kcal/mol)
+        three_prime_threshold: Hard rejection threshold for 3' stability (kcal/mol)
+        gc_min: Minimum GC% for hard rejection
+        gc_max: Maximum GC% for hard rejection
     
     Returns:
         Dictionary with aggregate score and comprehensive component breakdown
@@ -718,7 +733,11 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
         }
     
     # HARD REJECTION FILTER - Check critical thresholds BEFORE scoring
-    rejection_status = apply_hard_rejection_filters(fwd_results, rev_results, heteroduplex_results)
+    rejection_status = apply_hard_rejection_filters(
+        fwd_results, rev_results, heteroduplex_results,
+        cross_dimer_threshold, hairpin_threshold, three_prime_threshold,
+        gc_min, gc_max
+    )
     
     # Component 1: Base primer quality (20% weight)
     all_quality_scores = [r['quality_score'] for r in all_results]
