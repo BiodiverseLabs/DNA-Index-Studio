@@ -1139,6 +1139,63 @@ with tab4:
                             df_rev_roster = pd.DataFrame(rev_roster)
                             st.dataframe(df_rev_roster, use_container_width=True, height=300)
                             
+                            # Download button for core index sets
+                            st.markdown("---")
+                            from io import StringIO
+                            
+                            # Create combined CSV with forward and reverse indexes
+                            combined_roster = []
+                            
+                            # Add forward indexes
+                            for idx_data in core_sets['forward_indexes']:
+                                sd = idx_data['score_data']
+                                status = 'REJECTED' if sd.get('rejected', False) else 'Pass'
+                                combined_roster.append({
+                                    'Cohort': 'Forward',
+                                    'Index': idx_data['index'],
+                                    'Status': status,
+                                    'Overall Score': sd['overall_score'],
+                                    'Quality Score': sd['primer_quality_score'],
+                                    'Pattern Score': sd['pattern_score'],
+                                    'GC Score': sd['gc_score'],
+                                    'Tm Score': sd['tm_score'],
+                                    'Structure Score': sd['structure_score'],
+                                    '3\' Stability Score': sd['three_prime_score'],
+                                    'Cross-Dimer Score': sd['cross_dimer_score'],
+                                    'Rejection Reason': sd.get('rejection_reasons', [])[0] if sd.get('rejection_reasons') else ''
+                                })
+                            
+                            # Add reverse indexes
+                            for idx_data in core_sets['reverse_indexes']:
+                                sd = idx_data['score_data']
+                                status = 'REJECTED' if sd.get('rejected', False) else 'Pass'
+                                combined_roster.append({
+                                    'Cohort': 'Reverse',
+                                    'Index': idx_data['index'],
+                                    'Status': status,
+                                    'Overall Score': sd['overall_score'],
+                                    'Quality Score': sd['primer_quality_score'],
+                                    'Pattern Score': sd['pattern_score'],
+                                    'GC Score': sd['gc_score'],
+                                    'Tm Score': sd['tm_score'],
+                                    'Structure Score': sd['structure_score'],
+                                    '3\' Stability Score': sd['three_prime_score'],
+                                    'Cross-Dimer Score': sd['cross_dimer_score'],
+                                    'Rejection Reason': sd.get('rejection_reasons', [])[0] if sd.get('rejection_reasons') else ''
+                                })
+                            
+                            df_combined_roster = pd.DataFrame(combined_roster)
+                            csv_buffer = StringIO()
+                            df_combined_roster.to_csv(csv_buffer, index=False)
+                            
+                            st.download_button(
+                                label="📥 Download Core Index Sets (CSV)",
+                                data=csv_buffer.getvalue(),
+                                file_name=f"core_indexes_{selected_pool_name}.csv",
+                                mime="text/csv",
+                                use_container_width=True
+                            )
+                            
                             st.markdown("---")
                             st.subheader("🔗 Cross-Compatibility Analysis")
                             
