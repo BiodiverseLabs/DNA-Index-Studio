@@ -148,7 +148,9 @@ def analyze_index_worker(args):
     score_data = calculate_index_pool_score(
         fwd_results, rev_results, heteroduplex_results,
         cross_dimer_results=None,
-        cross_dimer_threshold=analysis_params.get('cross_dimer_threshold', -9.0),
+        cross_dimer_ends_threshold=analysis_params.get('cross_dimer_ends_threshold', -9.0),
+        cross_dimer_internal_threshold=analysis_params.get('cross_dimer_internal_threshold', -12.0),
+        internal_min_bp_match=analysis_params.get('internal_min_bp_match', 6),
         hairpin_threshold=analysis_params.get('hairpin_threshold', -2.0),
         three_prime_threshold=analysis_params.get('three_prime_threshold', -4.0),
         gc_min=analysis_params.get('gc_min', 30),
@@ -978,18 +980,22 @@ with tab4:
         st.subheader("Hard Rejection Thresholds")
         st.markdown("Configure catastrophic quality thresholds. Indexes violating ANY threshold are REJECTED (score=0) and ranked last.")
         
-        reject_col1, reject_col2 = st.columns(2)
+        reject_col1, reject_col2, reject_col3 = st.columns(3)
         with reject_col1:
-            cross_dimer_threshold = st.number_input("Cross-Pool Dimer Threshold (kcal/mol)", 
-                                                     min_value=-15.0, max_value=-5.0, value=-9.0, step=0.5,
-                                                     help="Reject if any 3'-anchored cross-pool dimer ΔG < this value. Recommended: ≤-9.0 hard reject, -7.0 to -9.0 warning, >-7.0 acceptable")
+            cross_dimer_ends_threshold = st.number_input("3'-Anchored Dimer (kcal/mol)", 
+                                                          min_value=-15.0, max_value=-5.0, value=-9.0, step=0.5,
+                                                          help="Hard reject 3'-anchored cross-pool dimers if ΔG ≤ this. Ends = start of index or end of primer. Recommended: ≤-9.0 hard reject, -7.0 to -9.0 warning, >-7.0 acceptable")
+            cross_dimer_internal_threshold = st.number_input("Internal Dimer (kcal/mol)", 
+                                                              min_value=-15.0, max_value=-8.0, value=-12.0, step=0.5,
+                                                              help="Hard reject internal (non-3'-anchored) cross-pool dimers if ΔG ≤ this AND ≥6 bp match. Recommended: ≤-12.0 hard reject, -9.0 to -12.0 warning, >-9.0 acceptable")
+        with reject_col2:
             hairpin_threshold = st.number_input("Hairpin Threshold (kcal/mol)", 
                                                  min_value=-5.0, max_value=0.0, value=-2.0, step=0.5,
                                                  help="Reject if any hairpin ΔG < this value")
-        with reject_col2:
-            three_prime_threshold = st.number_input("3' End Stability Threshold (kcal/mol)", 
+            three_prime_threshold = st.number_input("3' End Stability (kcal/mol)", 
                                                       min_value=-8.0, max_value=-2.0, value=-4.0, step=0.5,
                                                       help="Reject if 3' end ΔG < this value (too stable causes mispriming)")
+        with reject_col3:
             gc_min = st.number_input("GC% Minimum", min_value=20, max_value=40, value=30, step=5,
                                      help="Reject if GC% < this value")
             gc_max = st.number_input("GC% Maximum", min_value=60, max_value=80, value=70, step=5,
@@ -1050,7 +1056,9 @@ with tab4:
                                 'dna_conc': 50.0,
                                 'temp_c': temp_c,
                                 # Hard rejection thresholds
-                                'cross_dimer_threshold': cross_dimer_threshold,
+                                'cross_dimer_ends_threshold': cross_dimer_ends_threshold,
+                                'cross_dimer_internal_threshold': cross_dimer_internal_threshold,
+                                'internal_min_bp_match': 6,
                                 'hairpin_threshold': hairpin_threshold,
                                 'three_prime_threshold': three_prime_threshold,
                                 'gc_min': gc_min,

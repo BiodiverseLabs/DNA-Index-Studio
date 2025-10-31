@@ -130,12 +130,79 @@ def check_hairpin(seq: str, stem_cutoff: int = 7, mv_conc: float = 50.0,
         }
 
 
+def analyze_dimer_type(structure_lines: List[str], seq1_len: int, seq2_len: int, 
+                       end_region_size: int = 4) -> Dict:
+    """
+    Analyze primer3 structure to categorize dimer as 3'-anchored (ends) or internal.
+    
+    For concatenated index+primer sequences:
+    - 3'-anchored: Interaction involves 5' end (start of index) OR 3' end (end of primer)
+    - Internal: Interaction is in the middle, away from both ends
+    
+    Args:
+        structure_lines: ASCII structure lines from primer3
+        seq1_len: Length of first sequence
+        seq2_len: Length of second sequence
+        end_region_size: Number of bases at ends to consider as "anchored" (default 4)
+    
+    Returns:
+        Dictionary with dimer type info: is_three_prime_anchored, contiguous_bp_count
+    """
+    if not structure_lines or len(structure_lines) < 3:
+        return {'is_three_prime_anchored': False, 'contiguous_bp_count': 0}
+    
+    try:
+        # Structure format (3 lines):
+        # Line 0: seq1 (5' to 3')
+        # Line 1: pairing symbols (| for match, space for mismatch/gap)
+        # Line 2: seq2 (3' to 5', displayed left-to-right)
+        # IMPORTANT: Do NOT strip() - preserve alignment spacing to correctly identify ends
+        
+        seq1_line = structure_lines[0] if len(structure_lines) > 0 else ""
+        pairing_line = structure_lines[1] if len(structure_lines) > 1 else ""
+        seq2_line = structure_lines[2] if len(structure_lines) > 2 else ""
+        
+        # Find first and last base pair positions in the FULL alignment (including spaces)
+        first_bp_pos = -1
+        last_bp_pos = -1
+        max_contiguous = 0
+        current_contiguous = 0
+        
+        for i, char in enumerate(pairing_line):
+            if char == '|':
+                if first_bp_pos == -1:
+                    first_bp_pos = i
+                last_bp_pos = i
+                current_contiguous += 1
+                max_contiguous = max(max_contiguous, current_contiguous)
+            else:
+                current_contiguous = 0
+        
+        # Check if interaction involves ends of the alignment
+        # 3'-anchored if binding occurs within end_region_size bases of either edge
+        is_anchored = False
+        if first_bp_pos >= 0:
+            alignment_len = len(pairing_line)
+            # Check if first or last base pair is near the alignment edges
+            is_anchored = (first_bp_pos < end_region_size or 
+                          last_bp_pos >= alignment_len - end_region_size)
+        
+        return {
+            'is_three_prime_anchored': is_anchored,
+            'contiguous_bp_count': max_contiguous
+        }
+    
+    except Exception:
+        return {'is_three_prime_anchored': False, 'contiguous_bp_count': 0}
+
+
 def check_heteroduplex(seq1: str, seq2: str, match_cutoff: int = 7,
                       mv_conc: float = 50.0, dv_conc: float = 0.0, 
                       dntp_conc: float = 0.8, dna_conc: float = 50.0, 
                       temp_c: float = 37.0) -> Dict:
     """
     Check if two sequences can form heteroduplexes.
+    Now categorizes dimers as 3'-anchored (ends) vs internal.
     
     Args:
         seq1: First DNA sequence
@@ -148,7 +215,7 @@ def check_heteroduplex(seq1: str, seq2: str, match_cutoff: int = 7,
         temp_c: Temperature in Celsius
     
     Returns:
-        Dictionary with heteroduplex analysis results
+        Dictionary with heteroduplex analysis results including dimer type categorization
     """
     try:
         result = primer3.calc_heterodimer(
@@ -164,11 +231,16 @@ def check_heteroduplex(seq1: str, seq2: str, match_cutoff: int = 7,
         
         has_heteroduplex = result.structure_found and result.tm > 0
         
+        structure_lines = []
         if has_heteroduplex and hasattr(result, 'ascii_structure_lines'):
-            structure = '\n'.join([line.split('\t')[1] if '\t' in line else line 
-                                  for line in result.ascii_structure_lines])
+            structure_lines = [line.split('\t')[1] if '\t' in line else line 
+                             for line in result.ascii_structure_lines]
+            structure = '\n'.join(structure_lines)
         else:
             structure = "No structure"
+        
+        # Analyze dimer type
+        dimer_info = analyze_dimer_type(structure_lines, len(seq1), len(seq2))
         
         return {
             'has_heteroduplex': has_heteroduplex,
@@ -177,6 +249,8 @@ def check_heteroduplex(seq1: str, seq2: str, match_cutoff: int = 7,
             'dh': result.dh if result.structure_found else 0.0,
             'ds': result.ds if result.structure_found else 0.0,
             'structure': structure,
+            'is_three_prime_anchored': dimer_info['is_three_prime_anchored'],
+            'contiguous_bp_count': dimer_info['contiguous_bp_count'],
             'problematic': has_heteroduplex and result.dg < -9000
         }
     except Exception as e:
@@ -187,6 +261,8 @@ def check_heteroduplex(seq1: str, seq2: str, match_cutoff: int = 7,
             'dh': 0.0,
             'ds': 0.0,
             'structure': f"Error: {str(e)}",
+            'is_three_prime_anchored': False,
+            'contiguous_bp_count': 0,
             'problematic': False
         }
 
@@ -611,7 +687,9 @@ def calculate_min_edit_distance(index: str, all_indexes: List[str]) -> int:
 
 def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict], 
                                    heteroduplex_results: List[Dict],
-                                   cross_dimer_threshold: float = -9.0,
+                                   cross_dimer_ends_threshold: float = -9.0,
+                                   cross_dimer_internal_threshold: float = -12.0,
+                                   internal_min_bp_match: int = 6,
                                    hairpin_threshold: float = -2.0,
                                    three_prime_threshold: float = -4.0,
                                    gc_min: int = 30,
@@ -621,7 +699,8 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
     If ANY threshold is breached, the index-pool combination is rejected.
     
     Rejection Criteria (catastrophic issues only):
-    - Cross-pool dimer ΔG < cross_dimer_threshold (default: -9 kcal/mol, 3'-anchored)
+    - 3'-anchored cross-pool dimer ΔG < cross_dimer_ends_threshold (default: -9.0 kcal/mol)
+    - Internal cross-pool dimer ΔG < cross_dimer_internal_threshold AND ≥ internal_min_bp_match bp (default: -12.0 kcal/mol, 6 bp)
     - 3' end ΔG < three_prime_threshold (default: -4 kcal/mol, too stable causes mispriming)
     - Hairpin ΔG < hairpin_threshold (default: -2 kcal/mol, strong secondary structure)
     - GC content < gc_min or > gc_max (default: 30-70%, extreme composition)
@@ -639,12 +718,22 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
     if not all_results:
         return {'rejected': False, 'rejection_reasons': []}
     
-    # Check 1: Cross-pool dimer interactions
+    # Check 1: Cross-pool dimer interactions (distinguish 3'-anchored vs internal)
     for het in heteroduplex_results:
         dg_kcal = het.get('dg', 0) / 1000.0
-        if dg_kcal < cross_dimer_threshold:
-            rejection_reasons.append(f"Cross-pool dimer too strong: {dg_kcal:.1f} kcal/mol (threshold: {cross_dimer_threshold})")
-            break  # Only report first violation
+        is_anchored = het.get('is_three_prime_anchored', False)
+        contiguous_bp = het.get('contiguous_bp_count', 0)
+        
+        if is_anchored:
+            # 3'-anchored (ends) dimer
+            if dg_kcal < cross_dimer_ends_threshold:
+                rejection_reasons.append(f"3'-anchored cross-pool dimer too strong: {dg_kcal:.1f} kcal/mol (threshold: {cross_dimer_ends_threshold})")
+                break  # Only report first violation
+        else:
+            # Internal (non-3'-anchored) dimer
+            if dg_kcal < cross_dimer_internal_threshold and contiguous_bp >= internal_min_bp_match:
+                rejection_reasons.append(f"Internal cross-pool dimer too strong: {dg_kcal:.1f} kcal/mol with {contiguous_bp} bp match (threshold: {cross_dimer_internal_threshold}, min {internal_min_bp_match} bp)")
+                break  # Only report first violation
     
     # Check 2: REMOVED - Tm consistency is handled by soft scoring, not hard rejection
     # Tm variation is already penalized in the scoring system (10% weight).
@@ -684,7 +773,9 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
 def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict], 
                                 heteroduplex_results: List[Dict], 
                                 cross_dimer_results: Optional[List[Dict]] = None,
-                                cross_dimer_threshold: float = -9.0,
+                                cross_dimer_ends_threshold: float = -9.0,
+                                cross_dimer_internal_threshold: float = -12.0,
+                                internal_min_bp_match: int = 6,
                                 hairpin_threshold: float = -2.0,
                                 three_prime_threshold: float = -4.0,
                                 gc_min: int = 30,
@@ -735,7 +826,8 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
     # HARD REJECTION FILTER - Check critical thresholds BEFORE scoring
     rejection_status = apply_hard_rejection_filters(
         fwd_results, rev_results, heteroduplex_results,
-        cross_dimer_threshold, hairpin_threshold, three_prime_threshold,
+        cross_dimer_ends_threshold, cross_dimer_internal_threshold, internal_min_bp_match,
+        hairpin_threshold, three_prime_threshold,
         gc_min, gc_max
     )
     
@@ -815,18 +907,48 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
         three_prime_score = 100.0
     
     # Component 7: Cross-pool dimers (10% weight) - all F-F, R-R, and heteroduplexes
+    # Enhanced scoring with warning and acceptable zones for 3'-anchored and internal dimers
+    # 3'-anchored (ends): Hard reject ≤-9.0, Warning -7.0 to -9.0, Acceptable >-7.0
+    # Internal: Hard reject ≤-12.0 AND ≥6bp, Warning -9.0 to -12.0, Acceptable >-9.0
+    
+    cross_dimer_penalty = 0.0
     if cross_dimer_results:
-        problematic_cross_dimers = sum(1 for r in cross_dimer_results if r.get('problematic', False))
-        cross_dimer_penalty = (problematic_cross_dimers / len(cross_dimer_results)) * 100
+        dimer_results_to_score = cross_dimer_results
+    elif heteroduplex_results:
+        dimer_results_to_score = heteroduplex_results
+    else:
+        dimer_results_to_score = []
+    
+    if dimer_results_to_score:
+        total_dimers = len(dimer_results_to_score)
+        hard_reject_count = 0
+        warning_count = 0
+        
+        for r in dimer_results_to_score:
+            dg_kcal = r.get('dg', 0) / 1000.0
+            is_anchored = r.get('is_three_prime_anchored', False)
+            contiguous_bp = r.get('contiguous_bp_count', 0)
+            
+            if is_anchored:
+                # 3'-anchored (ends) dimer scoring
+                if dg_kcal <= cross_dimer_ends_threshold:
+                    hard_reject_count += 1
+                elif -7.0 <= dg_kcal < cross_dimer_ends_threshold:
+                    warning_count += 1
+                # > -7.0 is acceptable, no penalty
+            else:
+                # Internal (non-3'-anchored) dimer scoring
+                if dg_kcal <= cross_dimer_internal_threshold and contiguous_bp >= internal_min_bp_match:
+                    hard_reject_count += 1
+                elif -9.0 <= dg_kcal < cross_dimer_internal_threshold:
+                    warning_count += 1
+                # > -9.0 is acceptable, no penalty
+        
+        # Penalty calculation: hard rejects = 100 points, warnings = 50 points
+        cross_dimer_penalty = ((hard_reject_count * 100) + (warning_count * 50)) / total_dimers
         cross_dimer_score = max(0, 100 - cross_dimer_penalty)
     else:
-        # Use heteroduplex results as fallback
-        if heteroduplex_results:
-            problematic_heteroduplexes = sum(1 for r in heteroduplex_results if r.get('problematic', False))
-            cross_dimer_penalty = (problematic_heteroduplexes / len(heteroduplex_results)) * 100
-            cross_dimer_score = max(0, 100 - cross_dimer_penalty)
-        else:
-            cross_dimer_score = 100.0
+        cross_dimer_score = 100.0
     
     # Calculate weighted overall score
     overall_score = (
