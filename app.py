@@ -1241,17 +1241,17 @@ with tab4:
                                     if compatibility['ff_problematic']:
                                         st.markdown("**Forward-Forward Problematic:**")
                                         for inter in compatibility['ff_problematic'][:10]:  # Show first 10
-                                            st.markdown(f"- {inter['index1']} × {inter['index2']}: ΔG = {inter['dg']:.0f} cal/mol")
+                                            st.markdown(f"- {inter['index1']} × {inter['index2']}: ΔG = {inter['dg']/1000.0:.2f} kcal/mol")
                                     
                                     if compatibility['rr_problematic']:
                                         st.markdown("**Reverse-Reverse Problematic:**")
                                         for inter in compatibility['rr_problematic'][:10]:
-                                            st.markdown(f"- {inter['index1']} × {inter['index2']}: ΔG = {inter['dg']:.0f} cal/mol")
+                                            st.markdown(f"- {inter['index1']} × {inter['index2']}: ΔG = {inter['dg']/1000.0:.2f} kcal/mol")
                                     
                                     if compatibility['fr_problematic']:
                                         st.markdown("**Forward-Reverse Problematic:**")
                                         for inter in compatibility['fr_problematic'][:10]:
-                                            st.markdown(f"- F:{inter['fwd_index']} × R:{inter['rev_index']}: ΔG = {inter['dg']:.0f} cal/mol")
+                                            st.markdown(f"- F:{inter['fwd_index']} × R:{inter['rev_index']}: ΔG = {inter['dg']/1000.0:.2f} kcal/mol")
                             
                             # Replacement recommendations
                             if recommendations:
@@ -1312,15 +1312,16 @@ with tab4:
                                     'Overall Score': f"{sd['overall_score']:.1f}",
                                     'Rejection Reason': rejection_reason,
                                     'Quality': f"{fwd_result['quality_score']:.1f}",
-                                    'GC%': f"{gc_analysis.get('overall_gc', 0):.1f}",
+                                    'GC% (30-70)': f"{gc_analysis.get('overall_gc', 0):.1f}",
                                     'GC OK': '✅' if gc_analysis.get('gc_compliant', False) else '❌',
                                     'Tm (°C)': f"{fwd_result.get('melting_temp', 0):.1f}",
                                     'Repeats': repeat_count,
                                     'Motifs': motif_count,
-                                    'Hairpin ΔG': f"{fwd_result['hairpin']['dg']:.0f}",
+                                    'Hairpin ΔG (kcal/mol) [>-2]': f"{fwd_result['hairpin']['dg']/1000.0:.2f}",
                                     'Hairpin': '❌' if fwd_result['hairpin']['problematic'] else ('⚠️' if fwd_result['hairpin']['has_hairpin'] else '✅'),
-                                    'Dimer ΔG': f"{fwd_result['homodimer']['dg']:.0f}",
+                                    'Dimer ΔG (kcal/mol)': f"{fwd_result['homodimer']['dg']/1000.0:.2f}",
                                     'Dimer': '❌' if fwd_result['homodimer']['problematic'] else ('⚠️' if fwd_result['homodimer']['has_homodimer'] else '✅'),
+                                    "3' ΔG (kcal/mol) [>-4]": f"{three_prime.get('end_dg', 0)/1000.0:.2f}",
                                     "3' Stab": '❌' if three_prime.get('problematic', False) else '✅',
                                     'G-Quad': '❌' if quad.get('problematic', False) else '✅'
                                 })
@@ -1344,15 +1345,16 @@ with tab4:
                                     'Overall Score': f"{sd['overall_score']:.1f}",
                                     'Rejection Reason': rejection_reason,
                                     'Quality': f"{rev_result['quality_score']:.1f}",
-                                    'GC%': f"{gc_analysis.get('overall_gc', 0):.1f}",
+                                    'GC% (30-70)': f"{gc_analysis.get('overall_gc', 0):.1f}",
                                     'GC OK': '✅' if gc_analysis.get('gc_compliant', False) else '❌',
                                     'Tm (°C)': f"{rev_result.get('melting_temp', 0):.1f}",
                                     'Repeats': repeat_count,
                                     'Motifs': motif_count,
-                                    'Hairpin ΔG': f"{rev_result['hairpin']['dg']:.0f}",
+                                    'Hairpin ΔG (kcal/mol) [>-2]': f"{rev_result['hairpin']['dg']/1000.0:.2f}",
                                     'Hairpin': '❌' if rev_result['hairpin']['problematic'] else ('⚠️' if rev_result['hairpin']['has_hairpin'] else '✅'),
-                                    'Dimer ΔG': f"{rev_result['homodimer']['dg']:.0f}",
+                                    'Dimer ΔG (kcal/mol)': f"{rev_result['homodimer']['dg']/1000.0:.2f}",
                                     'Dimer': '❌' if rev_result['homodimer']['problematic'] else ('⚠️' if rev_result['homodimer']['has_homodimer'] else '✅'),
+                                    "3' ΔG (kcal/mol) [>-4]": f"{three_prime.get('end_dg', 0)/1000.0:.2f}",
                                     "3' Stab": '❌' if three_prime.get('problematic', False) else '✅',
                                     'G-Quad': '❌' if quad.get('problematic', False) else '✅'
                                 })
@@ -1361,17 +1363,22 @@ with tab4:
                         st.dataframe(df_detailed, use_container_width=True, height=500)
                         
                         st.markdown("**Column Guide:**")
+                        st.markdown("- **Status**: ✅ Pass or ❌ REJECTED (hard rejection for catastrophic issues)")
                         st.markdown("- **Rank**: Index ranking based on overall score (1=best)")
                         st.markdown("- **Min Edit Dist**: Minimum Levenshtein distance from this index to all other indexes")
                         st.markdown("- **Overall Score**: Comprehensive aggregate score (0-100, higher is better)")
-                        st.markdown("- **GC%**: GC content percentage (optimal range: 40-60%)")
-                        st.markdown("- **GC OK**: ✅ if within 40-60%, ❌ if outside optimal range")
+                        st.markdown("- **GC% (30-70)**: GC content percentage [HARD REJECT if <30% or >70%]")
+                        st.markdown("- **Hairpin ΔG [>-2]**: Hairpin stability in kcal/mol [HARD REJECT if < -2.0 kcal/mol]")
+                        st.markdown("- **Dimer ΔG**: Homodimer stability in kcal/mol (more negative = stronger interaction)")
+                        st.markdown("- **3' ΔG [>-4]**: 3' end stability in kcal/mol [HARD REJECT if < -4.0 kcal/mol, causes mispriming]")
                         st.markdown("- **Tm (°C)**: Melting temperature (consistency across pool is important)")
                         st.markdown("- **Motifs**: Heavily weighted (5x) - dinucleotide repeats like ACAC")
-                        st.markdown("- **3' Stab**: 3' end stability (❌ = overly stable, causes nonspecific priming)")
                         st.markdown("- **G-Quad**: G-quadruplex detection (❌ = problematic for Nanopore)")
                         st.markdown("")
-                        st.markdown("**New Scoring System (optimized for Nanopore):**")
+                        st.markdown("**Hard Rejection Criteria (Catastrophic Issues Only):**")
+                        st.markdown("- Cross-pool dimer < -8 kcal/mol | 3' end < -4 kcal/mol | Hairpin < -2 kcal/mol | GC < 30% or > 70%")
+                        st.markdown("")
+                        st.markdown("**Scoring System (optimized for Nanopore):**")
                         st.markdown("- Base Quality (20%), Patterns (20%), GC Balance (10%), Tm Consistency (10%)")
                         st.markdown("- Secondary Structures (15%), 3' Stability (15%), Cross-dimers (10%)")
                         
@@ -1428,10 +1435,11 @@ with tab4:
                                         'Tm (°C)': f"{result.get('melting_temp', 0):.1f}",
                                         'Repeats': f"⚠️ {repeat_count}" if repeat_count > 0 else '✅',
                                         'Motifs': f"⚠️ {motif_count}" if motif_count > 0 else '✅',
-                                        'Hairpin ΔG': f"{result['hairpin']['dg']:.0f}",
+                                        'Hairpin ΔG (kcal/mol)': f"{result['hairpin']['dg']/1000.0:.2f}",
                                         'Hairpin': '❌' if result['hairpin']['problematic'] else ('⚠️' if result['hairpin']['has_hairpin'] else '✅'),
-                                        'Dimer ΔG': f"{result['homodimer']['dg']:.0f}",
+                                        'Dimer ΔG (kcal/mol)': f"{result['homodimer']['dg']/1000.0:.2f}",
                                         'Dimer': '❌' if result['homodimer']['problematic'] else ('⚠️' if result['homodimer']['has_homodimer'] else '✅'),
+                                        "3' ΔG (kcal/mol)": f"{three_prime.get('end_dg', 0)/1000.0:.2f}",
                                         "3' Stab": '❌' if three_prime.get('problematic', False) else '✅',
                                         'G-Quad': '❌' if quad.get('problematic', False) else '✅'
                                     })
@@ -1454,10 +1462,11 @@ with tab4:
                                         'Tm (°C)': f"{result.get('melting_temp', 0):.1f}",
                                         'Repeats': f"⚠️ {repeat_count}" if repeat_count > 0 else '✅',
                                         'Motifs': f"⚠️ {motif_count}" if motif_count > 0 else '✅',
-                                        'Hairpin ΔG': f"{result['hairpin']['dg']:.0f}",
+                                        'Hairpin ΔG (kcal/mol)': f"{result['hairpin']['dg']/1000.0:.2f}",
                                         'Hairpin': '❌' if result['hairpin']['problematic'] else ('⚠️' if result['hairpin']['has_hairpin'] else '✅'),
-                                        'Dimer ΔG': f"{result['homodimer']['dg']:.0f}",
+                                        'Dimer ΔG (kcal/mol)': f"{result['homodimer']['dg']/1000.0:.2f}",
                                         'Dimer': '❌' if result['homodimer']['problematic'] else ('⚠️' if result['homodimer']['has_homodimer'] else '✅'),
+                                        "3' ΔG (kcal/mol)": f"{three_prime.get('end_dg', 0)/1000.0:.2f}",
                                         "3' Stab": '❌' if three_prime.get('problematic', False) else '✅',
                                         'G-Quad': '❌' if quad.get('problematic', False) else '✅'
                                     })
@@ -1473,7 +1482,7 @@ with tab4:
                                         het_summary.append({
                                             'Forward': het['fwd_name'],
                                             'Reverse': het['rev_name'],
-                                            'ΔG (cal/mol)': f"{het['dg']:.0f}",
+                                            'ΔG (kcal/mol)': f"{het['dg']/1000.0:.2f}",
                                             'Tm (°C)': f"{het['tm']:.2f}"
                                         })
                                     df_het = pd.DataFrame(het_summary)
