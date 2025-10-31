@@ -1479,6 +1479,14 @@ with tab4:
                                     gc_analysis = result.get('gc_analysis', {})
                                     three_prime = result.get('three_prime_stability', {})
                                     quad = result.get('g_quadruplex', {})
+                                    hairpin = result.get('hairpin', {})
+                                    homodimer = result.get('homodimer', {})
+                                    
+                                    # Determine hairpin type
+                                    hairpin_type = "3'-Term" if hairpin.get('is_three_prime_terminal', False) else "Internal"
+                                    # Determine dimer type
+                                    dimer_type = "3'-Anch" if homodimer.get('is_three_prime_anchored', False) else "Internal"
+                                    
                                     fwd_summary.append({
                                         'Primer': result['primer_name'],
                                         'Quality': f"{result['quality_score']:.1f}",
@@ -1486,10 +1494,12 @@ with tab4:
                                         'Tm (°C)': f"{result.get('melting_temp', 0):.1f}",
                                         'Repeats': f"⚠️ {repeat_count}" if repeat_count > 0 else '✅',
                                         'Motifs': f"⚠️ {motif_count}" if motif_count > 0 else '✅',
-                                        'Hairpin ΔG (kcal/mol)': f"{result['hairpin']['dg']/1000.0:.2f}",
-                                        'Hairpin': '❌' if result['hairpin']['problematic'] else ('⚠️' if result['hairpin']['has_hairpin'] else '✅'),
-                                        'Dimer ΔG (kcal/mol)': f"{result['homodimer']['dg']/1000.0:.2f}",
-                                        'Dimer': '❌' if result['homodimer']['problematic'] else ('⚠️' if result['homodimer']['has_homodimer'] else '✅'),
+                                        'Hairpin ΔG (kcal/mol)': f"{hairpin.get('dg', 0)/1000.0:.2f}",
+                                        'Hairpin Type': hairpin_type if hairpin.get('has_hairpin', False) else '-',
+                                        'Hairpin': '❌' if hairpin.get('problematic', False) else ('⚠️' if hairpin.get('has_hairpin', False) else '✅'),
+                                        'Dimer ΔG (kcal/mol)': f"{homodimer.get('dg', 0)/1000.0:.2f}",
+                                        'Dimer Type': dimer_type if homodimer.get('has_homodimer', False) else '-',
+                                        'Dimer': '❌' if homodimer.get('problematic', False) else ('⚠️' if homodimer.get('has_homodimer', False) else '✅'),
                                         "3' ΔG (kcal/mol)": f"{three_prime.get('end_dg', 0)/1000.0:.2f}",
                                         "3' Stab": '❌' if three_prime.get('problematic', False) else '✅',
                                         'G-Quad': '❌' if quad.get('problematic', False) else '✅'
@@ -1506,6 +1516,14 @@ with tab4:
                                     gc_analysis = result.get('gc_analysis', {})
                                     three_prime = result.get('three_prime_stability', {})
                                     quad = result.get('g_quadruplex', {})
+                                    hairpin = result.get('hairpin', {})
+                                    homodimer = result.get('homodimer', {})
+                                    
+                                    # Determine hairpin type
+                                    hairpin_type = "3'-Term" if hairpin.get('is_three_prime_terminal', False) else "Internal"
+                                    # Determine dimer type
+                                    dimer_type = "3'-Anch" if homodimer.get('is_three_prime_anchored', False) else "Internal"
+                                    
                                     rev_summary.append({
                                         'Primer': result['primer_name'],
                                         'Quality': f"{result['quality_score']:.1f}",
@@ -1513,10 +1531,12 @@ with tab4:
                                         'Tm (°C)': f"{result.get('melting_temp', 0):.1f}",
                                         'Repeats': f"⚠️ {repeat_count}" if repeat_count > 0 else '✅',
                                         'Motifs': f"⚠️ {motif_count}" if motif_count > 0 else '✅',
-                                        'Hairpin ΔG (kcal/mol)': f"{result['hairpin']['dg']/1000.0:.2f}",
-                                        'Hairpin': '❌' if result['hairpin']['problematic'] else ('⚠️' if result['hairpin']['has_hairpin'] else '✅'),
-                                        'Dimer ΔG (kcal/mol)': f"{result['homodimer']['dg']/1000.0:.2f}",
-                                        'Dimer': '❌' if result['homodimer']['problematic'] else ('⚠️' if result['homodimer']['has_homodimer'] else '✅'),
+                                        'Hairpin ΔG (kcal/mol)': f"{hairpin.get('dg', 0)/1000.0:.2f}",
+                                        'Hairpin Type': hairpin_type if hairpin.get('has_hairpin', False) else '-',
+                                        'Hairpin': '❌' if hairpin.get('problematic', False) else ('⚠️' if hairpin.get('has_hairpin', False) else '✅'),
+                                        'Dimer ΔG (kcal/mol)': f"{homodimer.get('dg', 0)/1000.0:.2f}",
+                                        'Dimer Type': dimer_type if homodimer.get('has_homodimer', False) else '-',
+                                        'Dimer': '❌' if homodimer.get('problematic', False) else ('⚠️' if homodimer.get('has_homodimer', False) else '✅'),
                                         "3' ΔG (kcal/mol)": f"{three_prime.get('end_dg', 0)/1000.0:.2f}",
                                         "3' Stab": '❌' if three_prime.get('problematic', False) else '✅',
                                         'G-Quad': '❌' if quad.get('problematic', False) else '✅'
