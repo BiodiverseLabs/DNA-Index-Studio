@@ -71,11 +71,93 @@ def starts_with_homopolymer(seq: str, min_length: int = 3) -> bool:
     return True
 
 
+def analyze_hairpin_type(structure_lines: List[str], seq_len: int, 
+                        terminal_region_size: int = 4) -> Dict:
+    """
+    Analyze hairpin structure to categorize as 3'-terminal or internal.
+    
+    3'-terminal hairpins are most dangerous (can self-prime).
+    Internal hairpins are less risky but can reduce efficiency.
+    
+    Args:
+        structure_lines: ASCII structure lines from primer3 hairpin
+        seq_len: Length of the sequence
+        terminal_region_size: Number of bases at 3' end to consider as "terminal" (default 4)
+    
+    Returns:
+        Dictionary with hairpin type info including:
+        - is_three_prime_terminal: True if hairpin involves 3' end
+        - terminal_stem_length: Stem length in terminal region (0 if not terminal)
+        - internal_stem_length: Stem length in internal region (0 if terminal)
+    """
+    if not structure_lines or len(structure_lines) < 3:
+        return {'is_three_prime_terminal': False, 'terminal_stem_length': 0, 'internal_stem_length': 0}
+    
+    try:
+        # Hairpin structure format (3 lines):
+        # Line 0: sequence (5' to 3')
+        # Line 1: pairing symbols (| for stem, space for loop)
+        # Line 2: reverse complement pairing
+        
+        seq_line = structure_lines[0] if len(structure_lines) > 0 else ""
+        pairing_line = structure_lines[1] if len(structure_lines) > 1 else ""
+        
+        # Find stem regions (contiguous | symbols)
+        stem_regions = []
+        current_stem_start = -1
+        current_stem_length = 0
+        
+        for i, char in enumerate(pairing_line):
+            if char == '|':
+                if current_stem_start == -1:
+                    current_stem_start = i
+                current_stem_length += 1
+            else:
+                if current_stem_length > 0:
+                    stem_regions.append((current_stem_start, current_stem_length))
+                current_stem_start = -1
+                current_stem_length = 0
+        
+        # Capture final stem if sequence ends with one
+        if current_stem_length > 0:
+            stem_regions.append((current_stem_start, current_stem_length))
+        
+        # Check if 3' end is involved in stem and calculate stem lengths separately
+        # The 3' end is the rightmost part of the sequence
+        is_terminal = False
+        terminal_stem_length = 0
+        internal_stem_length = 0
+        
+        if stem_regions:
+            seq_end_pos = len(pairing_line) - 1
+            terminal_cutoff = seq_end_pos - terminal_region_size
+            
+            for start, length in stem_regions:
+                stem_end = start + length - 1
+                # If stem ends within terminal_region_size of sequence end, it's 3'-terminal
+                if stem_end >= terminal_cutoff:
+                    is_terminal = True
+                    terminal_stem_length = max(terminal_stem_length, length)
+                else:
+                    # This is an internal stem
+                    internal_stem_length = max(internal_stem_length, length)
+        
+        return {
+            'is_three_prime_terminal': is_terminal,
+            'terminal_stem_length': terminal_stem_length,
+            'internal_stem_length': internal_stem_length
+        }
+    
+    except Exception:
+        return {'is_three_prime_terminal': False, 'terminal_stem_length': 0, 'internal_stem_length': 0}
+
+
 def check_hairpin(seq: str, stem_cutoff: int = 7, mv_conc: float = 50.0, 
                  dv_conc: float = 0.0, dntp_conc: float = 0.8, 
                  dna_conc: float = 50.0, temp_c: float = 37.0) -> Dict:
     """
     Check if sequence can form intramolecular hairpins.
+    Now categorizes hairpins as 3'-terminal vs internal.
     
     Args:
         seq: DNA sequence
@@ -87,7 +169,7 @@ def check_hairpin(seq: str, stem_cutoff: int = 7, mv_conc: float = 50.0,
         temp_c: Temperature in Celsius
     
     Returns:
-        Dictionary with hairpin analysis results
+        Dictionary with hairpin analysis results including position type and stem length
     """
     try:
         result = primer3.calc_hairpin(
@@ -103,11 +185,16 @@ def check_hairpin(seq: str, stem_cutoff: int = 7, mv_conc: float = 50.0,
         
         has_hairpin = result.structure_found and result.tm > 0
         
+        structure_lines = []
         if has_hairpin and hasattr(result, 'ascii_structure_lines'):
-            structure = '\n'.join([line.split('\t')[1] if '\t' in line else line 
-                                  for line in result.ascii_structure_lines])
+            structure_lines = [line.split('\t')[1] if '\t' in line else line 
+                             for line in result.ascii_structure_lines]
+            structure = '\n'.join(structure_lines)
         else:
             structure = "No structure"
+        
+        # Analyze hairpin position type
+        hairpin_info = analyze_hairpin_type(structure_lines, len(seq))
         
         return {
             'has_hairpin': has_hairpin,
@@ -116,6 +203,9 @@ def check_hairpin(seq: str, stem_cutoff: int = 7, mv_conc: float = 50.0,
             'dh': result.dh if result.structure_found else 0.0,
             'ds': result.ds if result.structure_found else 0.0,
             'structure': structure,
+            'is_three_prime_terminal': hairpin_info['is_three_prime_terminal'],
+            'terminal_stem_length': hairpin_info['terminal_stem_length'],
+            'internal_stem_length': hairpin_info['internal_stem_length'],
             'problematic': has_hairpin and result.dg < -9000
         }
     except Exception as e:
@@ -126,6 +216,9 @@ def check_hairpin(seq: str, stem_cutoff: int = 7, mv_conc: float = 50.0,
             'dh': 0.0,
             'ds': 0.0,
             'structure': f"Error: {str(e)}",
+            'is_three_prime_terminal': False,
+            'terminal_stem_length': 0,
+            'internal_stem_length': 0,
             'problematic': False
         }
 
@@ -690,7 +783,10 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
                                    cross_dimer_ends_threshold: float = -9.0,
                                    cross_dimer_internal_threshold: float = -12.0,
                                    internal_min_bp_match: int = 6,
-                                   hairpin_threshold: float = -2.0,
+                                   hairpin_terminal_threshold: float = -2.0,
+                                   hairpin_terminal_min_stem: int = 4,
+                                   hairpin_internal_threshold: float = -3.5,
+                                   hairpin_internal_min_stem: int = 5,
                                    three_prime_threshold: float = -4.0,
                                    gc_min: int = 30,
                                    gc_max: int = 70) -> Dict:
@@ -701,8 +797,9 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
     Rejection Criteria (catastrophic issues only):
     - 3'-anchored cross-pool dimer ΔG < cross_dimer_ends_threshold (default: -9.0 kcal/mol)
     - Internal cross-pool dimer ΔG < cross_dimer_internal_threshold AND ≥ internal_min_bp_match bp (default: -12.0 kcal/mol, 6 bp)
+    - 3'-terminal hairpin ΔG < hairpin_terminal_threshold AND stem ≥ hairpin_terminal_min_stem bp (default: -2.0 kcal/mol, 4 bp)
+    - Internal hairpin ΔG < hairpin_internal_threshold AND stem ≥ hairpin_internal_min_stem bp (default: -3.5 kcal/mol, 5 bp)
     - 3' end ΔG < three_prime_threshold (default: -4 kcal/mol, too stable causes mispriming)
-    - Hairpin ΔG < hairpin_threshold (default: -2 kcal/mol, strong secondary structure)
     - GC content < gc_min or > gc_max (default: 30-70%, extreme composition)
     
     Note: Tm consistency is NOT a hard rejection criterion. Different primers naturally
@@ -738,6 +835,7 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
     # Check 2: REMOVED - Tm consistency is handled by soft scoring, not hard rejection
     # Tm variation is already penalized in the scoring system (10% weight).
     # Different primers naturally have different Tms, and this shouldn't be a hard fail.
+    
     # Check 3: 3' end stability
     for r in all_results:
         three_prime = r.get('three_prime_stability', {})
@@ -748,13 +846,27 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
                 rejection_reasons.append(f"3' end too stable ({primer_name}): {end_dg_kcal:.1f} kcal/mol (threshold: {three_prime_threshold})")
                 break
     
-    # Check 4: Hairpin stability
+    # Check 4: Hairpin stability (distinguish 3'-terminal vs internal)
     for r in all_results:
-        hairpin_dg_kcal = r.get('hairpin', {}).get('dg', 0) / 1000.0
-        if hairpin_dg_kcal < hairpin_threshold:
-            primer_name = r.get('primer_name', 'Unknown')
-            rejection_reasons.append(f"Hairpin too stable ({primer_name}): {hairpin_dg_kcal:.1f} kcal/mol (threshold: {hairpin_threshold})")
-            break
+        hairpin = r.get('hairpin', {})
+        hairpin_dg_kcal = hairpin.get('dg', 0) / 1000.0
+        is_terminal = hairpin.get('is_three_prime_terminal', False)
+        terminal_stem = hairpin.get('terminal_stem_length', 0)
+        internal_stem = hairpin.get('internal_stem_length', 0)
+        primer_name = r.get('primer_name', 'Unknown')
+        
+        if is_terminal:
+            # 3'-terminal hairpin (most dangerous - can self-prime)
+            # Use terminal_stem_length specifically for this check
+            if hairpin_dg_kcal < hairpin_terminal_threshold and terminal_stem >= hairpin_terminal_min_stem:
+                rejection_reasons.append(f"3'-terminal hairpin too stable ({primer_name}): {hairpin_dg_kcal:.1f} kcal/mol, {terminal_stem} bp terminal stem (threshold: {hairpin_terminal_threshold}, min {hairpin_terminal_min_stem} bp)")
+                break
+        else:
+            # Internal hairpin (less risky but can reduce efficiency)
+            # Use internal_stem_length specifically for this check
+            if hairpin_dg_kcal < hairpin_internal_threshold and internal_stem >= hairpin_internal_min_stem:
+                rejection_reasons.append(f"Internal hairpin too stable ({primer_name}): {hairpin_dg_kcal:.1f} kcal/mol, {internal_stem} bp internal stem (threshold: {hairpin_internal_threshold}, min {hairpin_internal_min_stem} bp)")
+                break
     
     # Check 5: GC content extremes
     for r in all_results:
@@ -776,7 +888,10 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
                                 cross_dimer_ends_threshold: float = -9.0,
                                 cross_dimer_internal_threshold: float = -12.0,
                                 internal_min_bp_match: int = 6,
-                                hairpin_threshold: float = -2.0,
+                                hairpin_terminal_threshold: float = -2.0,
+                                hairpin_terminal_min_stem: int = 4,
+                                hairpin_internal_threshold: float = -3.5,
+                                hairpin_internal_min_stem: int = 5,
                                 three_prime_threshold: float = -4.0,
                                 gc_min: int = 30,
                                 gc_max: int = 70) -> Dict:
@@ -827,7 +942,9 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
     rejection_status = apply_hard_rejection_filters(
         fwd_results, rev_results, heteroduplex_results,
         cross_dimer_ends_threshold, cross_dimer_internal_threshold, internal_min_bp_match,
-        hairpin_threshold, three_prime_threshold,
+        hairpin_terminal_threshold, hairpin_terminal_min_stem,
+        hairpin_internal_threshold, hairpin_internal_min_stem,
+        three_prime_threshold,
         gc_min, gc_max
     )
     
@@ -888,10 +1005,42 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
     tm_score = max(0, 100 - tm_penalty)
     
     # Component 5: Secondary structures - hairpins + G-quadruplexes (15% weight)
-    problematic_hairpins = sum(1 for r in all_results if r.get('hairpin', {}).get('problematic', False))
+    # Enhanced hairpin scoring with warning and acceptable zones for 3'-terminal and internal
+    # 3'-terminal: Hard reject ≤-2.0 (≥4bp stem), Warning -1.0 to -2.0, Acceptable >-1.0
+    # Internal: Hard reject ≤-3.5 (≥5bp stem), Warning -2.0 to -3.5, Acceptable >-2.0
+    
+    hairpin_hard_reject_count = 0
+    hairpin_warning_count = 0
+    
+    for r in all_results:
+        hairpin = r.get('hairpin', {})
+        dg_kcal = hairpin.get('dg', 0) / 1000.0
+        is_terminal = hairpin.get('is_three_prime_terminal', False)
+        terminal_stem = hairpin.get('terminal_stem_length', 0)
+        internal_stem = hairpin.get('internal_stem_length', 0)
+        
+        if is_terminal:
+            # 3'-terminal hairpin scoring - use terminal_stem_length
+            if dg_kcal <= hairpin_terminal_threshold and terminal_stem >= hairpin_terminal_min_stem:
+                hairpin_hard_reject_count += 1
+            elif -1.0 <= dg_kcal < hairpin_terminal_threshold:
+                hairpin_warning_count += 1
+            # > -1.0 is acceptable, no penalty
+        else:
+            # Internal hairpin scoring - use internal_stem_length
+            if dg_kcal <= hairpin_internal_threshold and internal_stem >= hairpin_internal_min_stem:
+                hairpin_hard_reject_count += 1
+            elif -2.0 <= dg_kcal < hairpin_internal_threshold:
+                hairpin_warning_count += 1
+            # > -2.0 is acceptable, no penalty
+    
+    # Hairpin penalty: hard rejects = 100 points, warnings = 50 points
+    hairpin_penalty = ((hairpin_hard_reject_count * 100) + (hairpin_warning_count * 50)) / total_primers
+    
+    # G-quadruplex penalty (unchanged)
     problematic_quads = sum(1 for r in all_results if r.get('g_quadruplex', {}).get('problematic', False))
-    hairpin_penalty = (problematic_hairpins / total_primers) * 60  # 60% for hairpins
-    quad_penalty = (problematic_quads / total_primers) * 40         # 40% for quads
+    quad_penalty = (problematic_quads / total_primers) * 40  # 40% for quads
+    
     structure_score = max(0, 100 - hairpin_penalty - quad_penalty)
     
     # Component 6: 3' end stability (15% weight)
