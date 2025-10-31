@@ -969,17 +969,6 @@ with tab4:
         if 'analysis_results' not in st.session_state:
             st.session_state.analysis_results = None
         
-        st.subheader("Analysis Parameters")
-        
-        param_col1, param_col2, param_col3 = st.columns(3)
-        with param_col1:
-            stem_cutoff = st.number_input("Hairpin Stem Cutoff (bp)", min_value=4, max_value=12, value=7)
-        with param_col2:
-            mv_conc = st.number_input("Monovalent Cation (mM)", min_value=0.0, max_value=200.0, value=50.0)
-        with param_col3:
-            temp_c = st.number_input("Temperature (°C)", min_value=20.0, max_value=80.0, value=37.0)
-        
-        st.markdown("---")
         st.subheader("Hard Rejection Thresholds")
         st.markdown("Configure catastrophic quality thresholds. Indexes violating ANY threshold are REJECTED (score=0) and ranked last.")
         
@@ -1064,13 +1053,13 @@ with tab4:
                     else:
                         if st.button("🔬 Run Comprehensive Analysis", type="primary", use_container_width=True):
                             analysis_params = {
-                                'stem_cutoff': stem_cutoff,
+                                'stem_cutoff': 7,
                                 'match_cutoff': 7,
-                                'mv_conc': mv_conc,
+                                'mv_conc': 50.0,
                                 'dv_conc': 0.0,
                                 'dntp_conc': 0.8,
                                 'dna_conc': 50.0,
-                                'temp_c': temp_c,
+                                'temp_c': 37.0,
                                 # Hard rejection thresholds
                                 'cross_dimer_ends_threshold': cross_dimer_ends_threshold,
                                 'cross_dimer_internal_threshold': cross_dimer_internal_threshold,
