@@ -706,8 +706,14 @@ def analyze_primer_index_combination(primer_seq: str, index_seq: str,
     three_prime_analysis = analyze_three_prime_stability(composite_seq, **thermodynamic_params)
     quadruplex_analysis = detect_g_quadruplex(composite_seq)
     
+    # Junction base checks (prevent homopolymer runs at index-primer boundary)
+    upstream_seq = analysis_params.get('upstream_seq', None)
+    junction_checks = check_junction_bases(index_seq, primer_seq, upstream_seq)
+    
     return {
         'composite_sequence': composite_seq,
+        'index_seq': index_seq,
+        'primer_seq': primer_seq,
         'has_repeat_nucleotides': has_repeats,
         'repeat_nucleotides': repeat_list,
         'has_repeated_motifs': has_motifs,
@@ -718,6 +724,7 @@ def analyze_primer_index_combination(primer_seq: str, index_seq: str,
         'melting_temp': tm,
         'three_prime_stability': three_prime_analysis,
         'g_quadruplex': quadruplex_analysis,
+        'junction_checks': junction_checks,
         'quality_score': calculate_quality_score({
             'has_repeats': has_repeats,
             'has_motifs': has_motifs,
@@ -778,6 +785,59 @@ def calculate_min_edit_distance(index: str, all_indexes: List[str]) -> int:
     return int(min_distance) if min_distance != float('inf') else 0
 
 
+def check_junction_bases(index: str, primer: str, upstream_seq: Optional[str] = None) -> Dict:
+    """
+    Check for problematic adjacent identical bases at primer-index junctions.
+    
+    Critical for preventing:
+    - Homopolymer runs across junctions
+    - PCR slippage
+    - Sequencing errors
+    - Index misassignment
+    
+    Args:
+        index: The barcode/index sequence
+        primer: The downstream primer sequence (template-specific region)
+        upstream_seq: Optional upstream sequence (e.g., adapter/sequencing region)
+    
+    Returns:
+        Dictionary with junction check results:
+        - has_downstream_match: True if index 3' matches primer 5'
+        - has_upstream_match: True if upstream 3' matches index 5'
+        - downstream_bases: The matching bases (if any)
+        - upstream_bases: The matching bases (if any)
+    """
+    result = {
+        'has_downstream_match': False,
+        'has_upstream_match': False,
+        'downstream_bases': None,
+        'upstream_bases': None
+    }
+    
+    if not index or not primer:
+        return result
+    
+    # Check downstream junction: 3' end of index vs 5' end of primer
+    # Concatenation is index+primer, so junction is at len(index)
+    index_3prime = index[-1]
+    primer_5prime = primer[0]
+    
+    if index_3prime == primer_5prime:
+        result['has_downstream_match'] = True
+        result['downstream_bases'] = index_3prime
+    
+    # Check upstream junction: 3' end of upstream vs 5' end of index
+    if upstream_seq:
+        upstream_3prime = upstream_seq[-1]
+        index_5prime = index[0]
+        
+        if upstream_3prime == index_5prime:
+            result['has_upstream_match'] = True
+            result['upstream_bases'] = upstream_3prime
+    
+    return result
+
+
 def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict], 
                                    heteroduplex_results: List[Dict],
                                    cross_dimer_ends_threshold: float = -9.0,
@@ -789,7 +849,8 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
                                    hairpin_internal_min_stem: int = 5,
                                    three_prime_threshold: float = -4.0,
                                    gc_min: int = 30,
-                                   gc_max: int = 70) -> Dict:
+                                   gc_max: int = 70,
+                                   reject_junction_matches: bool = True) -> Dict:
     """
     Apply hard rejection filters based on critical thresholds.
     If ANY threshold is breached, the index-pool combination is rejected.
@@ -876,6 +937,22 @@ def apply_hard_rejection_filters(fwd_results: List[Dict], rev_results: List[Dict
             rejection_reasons.append(f"Extreme GC content ({primer_name}): {gc_percent:.1f}% (range: {gc_min}-{gc_max}%)")
             break
     
+    # Check 6: Junction base matches (prevent homopolymer runs at boundaries)
+    if reject_junction_matches:
+        for r in all_results:
+            junction = r.get('junction_checks', {})
+            primer_name = r.get('primer_name', 'Unknown')
+            
+            if junction.get('has_downstream_match', False):
+                base = junction.get('downstream_bases', '?')
+                rejection_reasons.append(f"Junction homopolymer ({primer_name}): index 3' base '{base}' matches primer 5' base (creates homopolymer run at boundary)")
+                break
+            
+            if junction.get('has_upstream_match', False):
+                base = junction.get('upstream_bases', '?')
+                rejection_reasons.append(f"Junction homopolymer ({primer_name}): upstream 3' base '{base}' matches index 5' base (creates homopolymer run at boundary)")
+                break
+    
     return {
         'rejected': len(rejection_reasons) > 0,
         'rejection_reasons': rejection_reasons
@@ -894,7 +971,8 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
                                 hairpin_internal_min_stem: int = 5,
                                 three_prime_threshold: float = -4.0,
                                 gc_min: int = 30,
-                                gc_max: int = 70) -> Dict:
+                                gc_max: int = 70,
+                                reject_junction_matches: bool = True) -> Dict:
     """
     Calculate comprehensive aggregate score for an index-pool combination.
     
@@ -945,7 +1023,8 @@ def calculate_index_pool_score(fwd_results: List[Dict], rev_results: List[Dict],
         hairpin_terminal_threshold, hairpin_terminal_min_stem,
         hairpin_internal_threshold, hairpin_internal_min_stem,
         three_prime_threshold,
-        gc_min, gc_max
+        gc_min, gc_max,
+        reject_junction_matches
     )
     
     # Component 1: Base primer quality (20% weight)
