@@ -1,0 +1,34 @@
+For barcodes of length l(default = 8), generate 4∧f l strings encoding all permutations of the four standard DNA nucleobases (G, A, T, and C). Store strings in a list.
+
+2.
+Remove from list all barcodes with G+C content > cutoff value (default > 70%).
+
+3.
+Remove from list all barcodes with G+C content < cutoff value (default < 30%).
+
+4.
+Remove from list all barcodes that contain homopolymers of length > = cutoff value (default = 3).
+
+5.
+Concatenate potential barcode(s) to 5' and 3' sequences (if specified) to form composite forward primer. Remove from list all barcodes in which 5' base of barcode is identical to 3' base of upstream primer ("Sequencing" region in Fig. 1a).
+
+6.
+Remove from list all barcodes in which 3' base of barcode is identical to 5' base of downstream primer ("Template-specificity" region in Fig. 1a).
+
+7.
+Remove from list all barcodes for which composite forward primers potentially form intramolecular hairpins of length >= cutoff value (default = 7 basepairs).
+
+8.
+Remove from list all barcodes for which composite forward primers potentially form heteroduplexes with reverse primer of length >= cutoff value (default = 7 basepairs).
+
+9.
+For all pairwise combinations of barcodes, i and j, remaining in list (i.e., those retained after steps 2-8), compute d, the number of base differences between barcodes i and j. Retain barcodes i and j if d>= cutoff value (default = 3 base differences), otherwise remove barcode j from list.
+
+10.
+For all pairwise combinations of barcodes, i and j, remaining in list (i.e., those retained after steps 2-9), determine whether any deletion within barcode j creates a string that is an exact match to a substring of i. Determine whether any deletion within barcode i creates a string that is an exact match to a substring of j. If an exact match is found in either search, then remove barcode j from list.
+
+11.
+Sort list of remaining barcodes by number of nucleotide flows (sensu 454 GS-FLX system) required to sequence through a primer.
+
+12.
+Output list of barcodes, corresponding composite forward primers, and required pyrosequencing flows to tab-delimited file.
