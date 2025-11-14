@@ -40,9 +40,5 @@ externalPort = 80
 localPort = 37623
 externalPort = 3000
 
-[[ports]]
-localPort = 41001
-externalPort = 3001
-
 [agent]
 integrations = ["streamlit_database:1.0.0"]
