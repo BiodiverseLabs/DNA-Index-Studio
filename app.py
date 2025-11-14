@@ -3,7 +3,7 @@ import pandas as pd
 import time
 from io import StringIO
 from multiprocessing import Pool, cpu_count
-from barcode_generator import generate_barcodes, gc_content
+from barcode_generator import generate_barcodes, gc_content, analyze_barcode_set
 from analysis_utils import (
     has_repeat_nucleotides, has_repeated_motifs, check_hairpin, 
     check_heteroduplex, check_homodimer, analyze_primer_index_combination,
@@ -381,6 +381,88 @@ with tab1:
                     st.success(f"✅ Successfully generated {len(barcodes)} barcodes in {elapsed_time:.2f} seconds!")
                 else:
                     st.warning(f"⚠️ {len(barcodes)} barcodes generated in {elapsed_time:.2f} seconds.")
+        
+        st.markdown("---")
+        st.subheader("📝 Manual Barcode Input")
+        with st.expander("Import Your Own Barcode Set"):
+            st.markdown("Enter barcodes (one per line) to import and save your own index set. Statistics will be calculated automatically.")
+            
+            manual_input = st.text_area(
+                "Barcode Sequences",
+                height=150,
+                placeholder="ACGTACGTACGT\nTGCATGCATGCA\nGATCGATCGATC\n...",
+                help="Enter one barcode sequence per line. All must be the same length and contain only A, C, G, T."
+            )
+            
+            if st.button("📊 Analyze & Save Barcode Set", use_container_width=True):
+                # Parse input
+                lines = [line.strip().upper() for line in manual_input.strip().split('\n') if line.strip()]
+                
+                # Validate input
+                errors = []
+                if not lines:
+                    errors.append("No barcodes entered")
+                else:
+                    # Check all same length
+                    lengths = set(len(line) for line in lines)
+                    if len(lengths) > 1:
+                        errors.append(f"Barcodes must all be the same length. Found lengths: {sorted(lengths)}")
+                    
+                    # Check valid bases
+                    valid_bases = set('ACGT')
+                    for i, line in enumerate(lines):
+                        invalid_chars = set(line) - valid_bases
+                        if invalid_chars:
+                            errors.append(f"Line {i+1}: Invalid characters {invalid_chars}. Use only A, C, G, T.")
+                            break
+                
+                if errors:
+                    for error in errors:
+                        st.error(f"❌ {error}")
+                else:
+                    # Analyze the barcode set
+                    status_text = st.empty()
+                    status_text.text("Analyzing barcode set...")
+                    
+                    analysis = analyze_barcode_set(lines)
+                    
+                    # Update session state
+                    st.session_state.barcodes = lines
+                    st.session_state.barcode_stats = {'min_distance': analysis['min_pairwise_distance']}
+                    
+                    # Save to database
+                    try:
+                        set_id = save_barcode_set(
+                            length=analysis['length'],
+                            min_distance=analysis['min_pairwise_distance'],
+                            min_gc=analysis['min_gc'],
+                            max_gc=analysis['max_gc'],
+                            max_homopolymer=analysis['max_homopolymer'],
+                            target_count=analysis['barcode_count'],
+                            generate_all=False,
+                            barcodes=lines,
+                            min_pairwise_distance=analysis['min_pairwise_distance'],
+                            avg_gc_content=analysis['avg_gc']
+                        )
+                        st.session_state.loaded_set_id = set_id
+                        status_text.empty()
+                        st.success(f"✅ Successfully analyzed and saved {analysis['barcode_count']} barcodes!")
+                        
+                        # Show statistics
+                        st.markdown("**Calculated Statistics:**")
+                        stat_cols = st.columns(4)
+                        with stat_cols[0]:
+                            st.metric("Length", f"{analysis['length']} bp")
+                        with stat_cols[1]:
+                            st.metric("Min Distance", analysis['min_pairwise_distance'])
+                        with stat_cols[2]:
+                            st.metric("Max Homopolymer", analysis['max_homopolymer'])
+                        with stat_cols[3]:
+                            st.metric("Avg GC", f"{analysis['avg_gc']:.3f}")
+                    except Exception as e:
+                        status_text.empty()
+                        st.warning(f"⚠️ Barcodes loaded but database save failed: {str(e)}")
+                        st.session_state.loaded_set_id = None
     
     with col2:
         st.subheader("Generated Barcodes")

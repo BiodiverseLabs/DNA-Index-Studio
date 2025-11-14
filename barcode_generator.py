@@ -45,6 +45,80 @@ def min_levenshtein_distance(seq: str, existing_barcodes: List[str]) -> float:
     return min(distances)
 
 
+def analyze_barcode_set(barcodes: List[str]) -> dict:
+    """
+    Analyze a set of barcodes to determine their properties.
+    
+    Args:
+        barcodes: List of barcode sequences
+    
+    Returns:
+        Dictionary with calculated statistics:
+        - length: Barcode length (assumes all same length)
+        - barcode_count: Number of barcodes
+        - min_pairwise_distance: Minimum Levenshtein distance between any pair
+        - min_gc: Minimum GC content
+        - max_gc: Maximum GC content
+        - avg_gc: Average GC content
+        - max_homopolymer: Maximum homopolymer length found
+    """
+    if not barcodes:
+        return {
+            'length': 0,
+            'barcode_count': 0,
+            'min_pairwise_distance': 0,
+            'min_gc': 0.0,
+            'max_gc': 0.0,
+            'avg_gc': 0.0,
+            'max_homopolymer': 0
+        }
+    
+    # Calculate length (use first barcode, assuming all same length)
+    length = len(barcodes[0])
+    
+    # Calculate GC content for all barcodes
+    gc_values = [gc_content(b) for b in barcodes]
+    min_gc = min(gc_values)
+    max_gc = max(gc_values)
+    avg_gc = sum(gc_values) / len(gc_values)
+    
+    # Calculate minimum pairwise Levenshtein distance
+    min_distance = float('inf')
+    for i in range(len(barcodes)):
+        for j in range(i + 1, len(barcodes)):
+            dist = Levenshtein.distance(barcodes[i], barcodes[j])
+            # Also check reverse complement
+            dist_rc = Levenshtein.distance(barcodes[i], reverse_complement(barcodes[j]))
+            min_distance = min(min_distance, dist, dist_rc)
+    
+    if min_distance == float('inf'):
+        min_distance = 0  # Only one barcode or none
+    
+    # Find maximum homopolymer length across all barcodes
+    max_homopolymer = 1  # At minimum, every sequence has single bases
+    for barcode in barcodes:
+        count = 1
+        for i in range(1, len(barcode)):
+            if barcode[i] == barcode[i-1]:
+                count += 1
+                max_homopolymer = max(max_homopolymer, count)
+            else:
+                max_homopolymer = max(max_homopolymer, count)  # Check current run before reset
+                count = 1
+        # Check final run at end of sequence
+        max_homopolymer = max(max_homopolymer, count)
+    
+    return {
+        'length': length,
+        'barcode_count': len(barcodes),
+        'min_pairwise_distance': int(min_distance),
+        'min_gc': min_gc,
+        'max_gc': max_gc,
+        'avg_gc': avg_gc,
+        'max_homopolymer': max_homopolymer
+    }
+
+
 def process_chunk(chunk: List[str], existing_barcodes: List[str], 
                  min_distance: int, min_gc: float, max_gc: float, 
                  max_homopolymer: int) -> List[str]:
