@@ -2,10 +2,13 @@ import os
 import json
 from datetime import datetime
 from typing import List, Dict, Optional
-from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, Text, JSON, Index, ForeignKey
+from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, Text, JSON, Index, ForeignKey, or_
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, relationship
 import streamlit as st
+
+# Sentinel value for manually uploaded barcode sets (stored in target_count column)
+MANUAL_TARGET_SENTINEL = -1
 
 Base = declarative_base()
 
@@ -125,6 +128,8 @@ def find_cached_barcode_set(length: int, min_distance: int, min_gc: float, max_g
     """
     Check if a barcode set with these exact parameters exists in the database
     
+    Note: Excludes manually uploaded sets (target_count == MANUAL_TARGET_SENTINEL) from cache lookups
+    
     Returns:
         Dictionary with barcode data if found, None otherwise
     """
@@ -139,7 +144,9 @@ def find_cached_barcode_set(length: int, min_distance: int, min_gc: float, max_g
             BarcodeSet.min_gc == min_gc,
             BarcodeSet.max_gc == max_gc,
             BarcodeSet.max_homopolymer == max_homopolymer,
-            BarcodeSet.generate_all == generate_all_int
+            BarcodeSet.generate_all == generate_all_int,
+            # Exclude manual imports but keep NULL (generate all) and numeric target counts
+            or_(BarcodeSet.target_count.is_(None), BarcodeSet.target_count != MANUAL_TARGET_SENTINEL)
         )
         
         # If not generating all, also match target_count
@@ -224,7 +231,7 @@ def get_all_barcode_sets() -> List[Dict]:
             'min_distance': r.min_distance,
             'gc_range': f"{r.min_gc:.2f}-{r.max_gc:.2f}",
             'max_homopolymer': r.max_homopolymer,
-            'target_count': r.target_count if r.target_count else 'All',
+            'target_count': 'Manual' if r.target_count == MANUAL_TARGET_SENTINEL else ('All' if r.target_count is None else r.target_count),
             'created_at': r.created_at.strftime('%Y-%m-%d %H:%M'),
             'avg_gc': f"{r.avg_gc_content:.3f}" if r.avg_gc_content else 'N/A'
         } for r in results]

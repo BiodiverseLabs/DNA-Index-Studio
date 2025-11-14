@@ -14,7 +14,8 @@ from database import (
     get_all_barcode_sets, load_barcode_set_by_id, delete_barcode_set,
     save_primer, get_all_primers, delete_primer, delete_all_primers,
     create_primer_pool, get_all_primer_pools, get_pool_primers,
-    add_primer_to_pool, remove_primer_from_pool, delete_primer_pool
+    add_primer_to_pool, remove_primer_from_pool, delete_primer_pool,
+    MANUAL_TARGET_SENTINEL
 )
 
 
@@ -438,7 +439,7 @@ with tab1:
                             min_gc=analysis['min_gc'],
                             max_gc=analysis['max_gc'],
                             max_homopolymer=analysis['max_homopolymer'],
-                            target_count=analysis['barcode_count'],
+                            target_count=MANUAL_TARGET_SENTINEL,  # Sentinel value for manual imports
                             generate_all=False,
                             barcodes=lines,
                             min_pairwise_distance=analysis['min_pairwise_distance'],
