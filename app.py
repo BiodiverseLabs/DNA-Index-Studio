@@ -157,8 +157,7 @@ def analyze_index_worker(args):
         hairpin_internal_min_stem=analysis_params.get('hairpin_internal_min_stem', 5),
         three_prime_threshold=analysis_params.get('three_prime_threshold', -4.0),
         gc_min=analysis_params.get('gc_min', 30),
-        gc_max=analysis_params.get('gc_max', 70),
-        reject_junction_matches=analysis_params.get('reject_junction_matches', True)
+        gc_max=analysis_params.get('gc_max', 70)
     )
     
     return {
@@ -1006,11 +1005,6 @@ with tab4:
             gc_max = st.number_input("GC% Maximum", min_value=60, max_value=80, value=70, step=5,
                                      help="Reject if GC% > this value",
                                      key="gc_max")
-            
-            st.markdown("**Junction Filtering**")
-            reject_junction_matches = st.checkbox("Block Junction Homopolymers", value=True,
-                                                   help="Reject indexes where the 3' base of the index matches the 5' base of the primer (prevents homopolymer runs at boundaries). Critical for preventing PCR slippage and sequencing errors.",
-                                                   key="reject_junction")
         
         st.markdown("---")
         st.subheader("Core Index Set Selection")
@@ -1076,8 +1070,7 @@ with tab4:
                                 'hairpin_internal_min_stem': 5,
                                 'three_prime_threshold': three_prime_threshold,
                                 'gc_min': gc_min,
-                                'gc_max': gc_max,
-                                'reject_junction_matches': reject_junction_matches
+                                'gc_max': gc_max
                             }
                             
                             progress_bar = st.progress(0)
