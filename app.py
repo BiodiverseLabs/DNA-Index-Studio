@@ -378,10 +378,10 @@ with tab1:
                 progress_bar.progress(1.0)
                 status_text.empty()
                 
-                if len(barcodes) >= number:
+                if generate_all or len(barcodes) >= number:
                     st.success(f"✅ Successfully generated {len(barcodes)} barcodes in {elapsed_time:.2f} seconds!")
                 else:
-                    st.warning(f"⚠️ {len(barcodes)} barcodes generated in {elapsed_time:.2f} seconds.")
+                    st.warning(f"⚠️ Only {len(barcodes)} of {number} requested barcodes found in {elapsed_time:.2f} seconds. Try relaxing parameters.")
         
         st.markdown("---")
         st.subheader("📝 Manual Barcode Input")
@@ -544,11 +544,24 @@ with tab1:
             
             with manage_col2:
                 st.markdown("&nbsp;")  # Spacing
-                if st.button("🗑️ Delete Selected Set", use_container_width=True):
-                    if delete_barcode_set(selected_id):
-                        st.success(f"✅ Deleted set #{selected_id}")
-                        if st.session_state.loaded_set_id == selected_id:
-                            st.session_state.loaded_set_id = None
+                if st.session_state.get('confirm_delete_set') == selected_id:
+                    st.warning(f"Delete set #{selected_id}?")
+                    confirm_col1, confirm_col2 = st.columns(2)
+                    with confirm_col1:
+                        if st.button("✅ Yes, delete", use_container_width=True, key="confirm_del_set_yes"):
+                            if delete_barcode_set(selected_id):
+                                st.session_state.confirm_delete_set = None
+                                if st.session_state.loaded_set_id == selected_id:
+                                    st.session_state.loaded_set_id = None
+                                st.success(f"✅ Deleted set #{selected_id}")
+                                st.rerun()
+                    with confirm_col2:
+                        if st.button("❌ Cancel", use_container_width=True, key="confirm_del_set_no"):
+                            st.session_state.confirm_delete_set = None
+                            st.rerun()
+                else:
+                    if st.button("🗑️ Delete Selected Set", use_container_width=True):
+                        st.session_state.confirm_delete_set = selected_id
                         st.rerun()
         else:
             st.info("No saved barcode sets yet. Generated sets will be automatically saved here.")
@@ -731,18 +744,29 @@ with tab2:
                 delete_primer_name = st.selectbox("Select primer to delete", primer_names, label_visibility="collapsed")
             
             with delete_col2:
-                if st.button("🗑️ Delete", use_container_width=True, key="delete_primer_btn"):
-                    try:
-                        # Find primer ID
-                        primer_to_delete = next((p for p in st.session_state.primers if p['Name'] == delete_primer_name), None)
-                        if primer_to_delete and 'id' in primer_to_delete:
-                            delete_primer(primer_to_delete['id'])
-                            # Remove from session state
-                            st.session_state.primers = [p for p in st.session_state.primers if p['Name'] != delete_primer_name]
-                            st.toast(f"✅ Deleted primer: {delete_primer_name}", icon="✅")
+                if st.session_state.get('confirm_delete_primer') == delete_primer_name:
+                    st.warning("Delete?")
+                    cp1, cp2 = st.columns(2)
+                    with cp1:
+                        if st.button("✅ Yes", use_container_width=True, key="confirm_del_primer_yes"):
+                            try:
+                                primer_to_delete = next((p for p in st.session_state.primers if p['Name'] == delete_primer_name), None)
+                                if primer_to_delete and 'id' in primer_to_delete:
+                                    delete_primer(primer_to_delete['id'])
+                                    st.session_state.primers = [p for p in st.session_state.primers if p['Name'] != delete_primer_name]
+                                    st.session_state.confirm_delete_primer = None
+                                    st.toast(f"✅ Deleted primer: {delete_primer_name}", icon="✅")
+                                    st.rerun()
+                            except Exception as e:
+                                st.error(f"❌ Failed to delete primer: {str(e)}")
+                    with cp2:
+                        if st.button("❌ No", use_container_width=True, key="confirm_del_primer_no"):
+                            st.session_state.confirm_delete_primer = None
                             st.rerun()
-                    except Exception as e:
-                        st.error(f"❌ Failed to delete primer: {str(e)}")
+                else:
+                    if st.button("🗑️ Delete", use_container_width=True, key="delete_primer_btn"):
+                        st.session_state.confirm_delete_primer = delete_primer_name
+                        st.rerun()
         else:
             st.info("👆 Add primers using the form on the left")
 
@@ -904,14 +928,27 @@ with tab3:
                     with delete_col1:
                         st.markdown(f"**Delete Pool: {selected_pool_name}**")
                     with delete_col2:
-                        if st.button("🗑️ Delete Pool", use_container_width=True):
-                            try:
-                                delete_primer_pool(pool_id)
-                                st.session_state.primer_pools = get_all_primer_pools()
-                                st.success(f"✅ Deleted pool: {selected_pool_name}")
+                        if st.session_state.get('confirm_delete_pool') == pool_id:
+                            st.warning("Delete?")
+                            pp1, pp2 = st.columns(2)
+                            with pp1:
+                                if st.button("✅ Yes", use_container_width=True, key="confirm_del_pool_yes"):
+                                    try:
+                                        delete_primer_pool(pool_id)
+                                        st.session_state.primer_pools = get_all_primer_pools()
+                                        st.session_state.confirm_delete_pool = None
+                                        st.success(f"✅ Deleted pool: {selected_pool_name}")
+                                        st.rerun()
+                                    except Exception as e:
+                                        st.error(f"❌ Failed to delete pool: {str(e)}")
+                            with pp2:
+                                if st.button("❌ No", use_container_width=True, key="confirm_del_pool_no"):
+                                    st.session_state.confirm_delete_pool = None
+                                    st.rerun()
+                        else:
+                            if st.button("🗑️ Delete Pool", use_container_width=True):
+                                st.session_state.confirm_delete_pool = pool_id
                                 st.rerun()
-                            except Exception as e:
-                                st.error(f"❌ Failed to delete pool: {str(e)}")
                     
             
             # Pool QC Analysis Section - Separate from pool management
@@ -1362,10 +1399,13 @@ with tab4:
                                 )
                                 st.metric("F-R Problem Rate", f"{compatibility['fr_problematic_rate']*100:.1f}%")
                             
+                            total_ix = compatibility['total_interactions']
+                            total_prob = compatibility['total_problematic']
+                            prob_pct = (total_prob / total_ix * 100) if total_ix > 0 else 0.0
                             st.metric(
                                 "Total Interactions Tested",
-                                f"{compatibility['total_interactions']}",
-                                f"{compatibility['total_problematic']} problematic ({compatibility['total_problematic']/compatibility['total_interactions']*100:.1f}%)",
+                                f"{total_ix}",
+                                f"{total_prob} problematic ({prob_pct:.1f}%)",
                                 delta_color="inverse"
                             )
                             

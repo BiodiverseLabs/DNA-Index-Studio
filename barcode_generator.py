@@ -8,7 +8,7 @@ from functools import partial
 def reverse_complement(seq: str) -> str:
     """Return the reverse complement of a DNA sequence."""
     complement = {'A': 'T', 'T': 'A', 'G': 'C', 'C': 'G'}
-    return ''.join(complement[base] for base in reversed(seq))
+    return ''.join(complement.get(base, base) for base in reversed(seq))
 
 
 def gc_content(seq: str) -> float:

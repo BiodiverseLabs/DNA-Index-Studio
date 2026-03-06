@@ -1629,11 +1629,11 @@ def score_secondary_structures(primer_results: List[Dict]) -> tuple:
         hairpin_dg = p['hairpin_dg']
         has_quad = p['has_quad']
         
-        # Hairpin scoring
+        # Hairpin scoring: full score at >= -2.0 kcal/mol, linearly decreasing to 0 at -4.0
         if hairpin_dg >= -2.0:
             s_h = 1.0
         else:
-            s_h = max(0, 1 - (2 - abs(hairpin_dg)) / 2)
+            s_h = max(0, 1 - (abs(hairpin_dg) - 2) / 2)
             if hairpin_dg < -3.0:
                 flags.append(f"{p['name']}: Strong hairpin ({hairpin_dg:.1f} kcal/mol)")
         

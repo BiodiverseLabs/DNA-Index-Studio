@@ -116,10 +116,16 @@ def init_db():
         # Re-raise to let caller handle it
         raise
 
+@st.cache_resource
+def get_session_factory():
+    """Create and cache the session factory"""
+    engine = get_engine()
+    return sessionmaker(bind=engine)
+
+
 def get_session():
     """Get a database session"""
-    engine = get_engine()
-    Session = sessionmaker(bind=engine)
+    Session = get_session_factory()
     return Session()
 
 def find_cached_barcode_set(length: int, min_distance: int, min_gc: float, max_gc: float, 
@@ -210,6 +216,9 @@ def save_barcode_set(length: int, min_distance: int, min_gc: float, max_gc: floa
         session.commit()
         
         return barcode_set.id
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
 
@@ -286,6 +295,9 @@ def delete_barcode_set(set_id: int) -> bool:
             session.commit()
             return True
         return False
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
 
@@ -313,6 +325,9 @@ def save_primer(name: str, primer_type: str, sequence: str, length: int, gc_cont
         session.commit()
         
         return primer.id
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
 
@@ -354,6 +369,9 @@ def delete_primer(primer_id: int) -> bool:
             session.commit()
             return True
         return False
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
 
@@ -369,6 +387,9 @@ def delete_all_primers() -> int:
         count = session.query(Primer).delete()
         session.commit()
         return count
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
 
@@ -392,6 +413,9 @@ def create_primer_pool(name: str, description: str = "") -> int:
         session.commit()
         
         return pool.id
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
 
@@ -478,6 +502,9 @@ def add_primer_to_pool(pool_id: int, primer_id: int) -> bool:
         session.add(member)
         session.commit()
         return True
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
 
@@ -500,6 +527,9 @@ def remove_primer_from_pool(pool_id: int, primer_id: int) -> bool:
             session.commit()
             return True
         return False
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
 
@@ -518,5 +548,8 @@ def delete_primer_pool(pool_id: int) -> bool:
             session.commit()
             return True
         return False
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
