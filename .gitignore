@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+.pythonlibs/
+
+# Replit
+.replit
+.upm/
+.cache/
+.agents/
+.local/
+repl-export.zip
+attached_assets/
+generated-icon.png
+
+# Environment & secrets
+.env
+.env.*
+
+# Streamlit
+.streamlit/secrets.toml
+
+# Database
+*.sqlite
+*.db
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Lock files (optional - keep uv.lock for reproducibility)
+# uv.lock
